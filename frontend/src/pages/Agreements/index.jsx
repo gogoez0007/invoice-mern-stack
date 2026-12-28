@@ -11,6 +11,8 @@ import {
     message,
     Dropdown,
     Modal,
+    Select,
+    DatePicker,
 } from "antd";
 import {
     ReloadOutlined,
@@ -28,6 +30,7 @@ import dayjs from "dayjs";
 import { selectCurrentAdmin } from '@/redux/auth/selectors';
 import { useSelector } from 'react-redux';
 import useResponsive from '@/hooks/useResponsive';
+import PageHeaderBanner from '@/components/PageHeaderBanner';
 
 const { Title, Text } = Typography;
 
@@ -71,33 +74,20 @@ export default function AgreementIndex() {
     const [rows, setRows] = useState([]);
     const [meta, setMeta] = useState({ page: 1, pageSize: 10, total: 0 });
     const [q, setQ] = useState("");
+    const [statusFilter, setStatusFilter] = useState(null);
+    const [companyFilter, setCompanyFilter] = useState(null);
+    const [dateRange, setDateRange] = useState(null);
     const currentAdmin = useSelector(selectCurrentAdmin);
     const isAdminCban = ['dewi3515'];
     const isCban = isAdminCban.includes(currentAdmin?.username);
 
-    const fetchData = async (page = meta.page, pageSize = meta.pageSize, keyword = q) => {
+    const fetchData = async (page = meta.page, pageSize = meta.pageSize) => {
         try {
             setLoading(true);
-
             const { data } = await axios.get(AGREEMENT_API_URL);
-
-            // response = array langsung
-            let list = Array.isArray(data) ? data : [];
-
-            if (keyword) {
-                const kw = keyword.toLowerCase();
-                list = list.filter((item) => {
-                    return (
-                        (item.agreement_number || "").toLowerCase().includes(kw) ||
-                        (item.driver_name || "").toLowerCase().includes(kw) ||
-                        (item.company_name || "").toLowerCase().includes(kw) ||
-                        (item.driver_ktp || "").toLowerCase().includes(kw)
-                    );
-                });
-            }
-
+            const list = Array.isArray(data) ? data : [];
             setRows(list);
-            setMeta({ page, pageSize, total: list.length });
+            setMeta((m) => ({ ...m, page, pageSize, total: list.length }));
         } catch (e) {
             console.error(e);
             message.error("Gagal memuat data Agreement");
@@ -107,9 +97,40 @@ export default function AgreementIndex() {
     };
 
     useEffect(() => {
-        fetchData(1, meta.pageSize, "");
+        fetchData(1, meta.pageSize);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    const companyOptions = useMemo(() => {
+        const set = new Set(rows.map((r) => r.company_name).filter(Boolean));
+        return Array.from(set).sort().map((c) => ({ label: c, value: c }));
+    }, [rows]);
+
+    const filteredRows = useMemo(() => {
+        const kw = q.trim().toLowerCase();
+        return rows.filter((item) => {
+            if (kw) {
+                const hit =
+                    (item.agreement_number || "").toLowerCase().includes(kw) ||
+                    (item.driver_name || "").toLowerCase().includes(kw) ||
+                    (item.company_name || "").toLowerCase().includes(kw) ||
+                    (item.driver_ktp || "").toLowerCase().includes(kw);
+                if (!hit) return false;
+            }
+            if (statusFilter) {
+                const st = String(item.status || "").toLowerCase();
+                if (statusFilter === "active" && st !== "active" && st !== "aktif") return false;
+                if (statusFilter !== "active" && st !== statusFilter) return false;
+            }
+            if (companyFilter && item.company_name !== companyFilter) return false;
+            if (dateRange && dateRange[0] && dateRange[1]) {
+                const d = item.agreement_date ? dayjs(item.agreement_date) : null;
+                if (!d || !d.isValid()) return false;
+                if (d.isBefore(dateRange[0], "day") || d.isAfter(dateRange[1], "day")) return false;
+            }
+            return true;
+        });
+    }, [rows, q, statusFilter, companyFilter, dateRange]);
 
     // ====== ACTION HANDLERS (approve / reject / lihat) ======
     const handleApprove = async (row) => {
@@ -205,7 +226,7 @@ export default function AgreementIndex() {
                 render: (v) => (v ? <Text strong>{v}</Text> : <Text type="secondary">-</Text>),
             },
             {
-                title: "NIK (KTP)",
+                title: "NIK",
                 dataIndex: "driver_ktp",
                 width: 180,
                 render: (v) => (v ? <Text code>{v}</Text> : <Text type="secondary">-</Text>),
@@ -254,7 +275,7 @@ export default function AgreementIndex() {
                         },
                         {
                             key: "reject",
-                            label: "Reject (hapus data)",
+                            label: "Tolak",
                             icon: <CloseCircleOutlined />,
                             danger: true,
                             disabled: isActive,
@@ -282,39 +303,18 @@ export default function AgreementIndex() {
 
     return (
         <>
-            {/* Header */}
-            <Card
-                className="shadow-sm"
-                style={{
-                    position: isMobile ? "sticky" : "static",
-                    top: isMobile ? 56 : undefined,
-                    zIndex: isMobile ? 890 : undefined,
-                    marginBottom: 16,
-                    borderRadius: 12,
-                    background: "linear-gradient(135deg, #4F46E5 0%, #06B6D4 100%)",
-                    color: "#fff",
-                }}
-                bodyStyle={{ padding: 16 }}
-            >
-                <Space
-                    align="center"
-                    size={12}
-                    style={{ width: "100%", justifyContent: "space-between" }}
-                >
-                    <Space size={12}>
-                        <FileTextOutlined />
-                        <Title level={4} style={{ margin: 0, color: "#fff" }}>
-                            Daftar Agreement Mitra
-                        </Title>
-                    </Space>
-                    <Button ghost icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)}>
+            <PageHeaderBanner
+                icon={<FileTextOutlined />}
+                title="Agreement Mitra"
+                extra={
+                    <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)}>
                         Kembali
                     </Button>
-                </Space>
-            </Card>
+                }
+            />
 
             {/* Toolbar + Table */}
-            <Card className="shadow-sm" style={{ borderRadius: 12 }}>
+            <Card>
                 <Space
                     style={{
                         marginBottom: 16,
@@ -322,20 +322,63 @@ export default function AgreementIndex() {
                         justifyContent: "space-between",
                     }}
                 >
-                    <Space>
+                    <Space wrap>
                         <Input.Search
                             placeholder="Cari No Agreement, NIK, Nama Driver, atau Perusahaan…"
                             allowClear
                             prefix={<SearchOutlined />}
+                            value={q}
+                            onChange={(e) => {
+                                setQ(e.target.value);
+                                setMeta((m) => ({ ...m, page: 1 }));
+                            }}
                             onSearch={(val) => {
                                 setQ(val);
-                                fetchData(1, meta.pageSize, val);
+                                setMeta((m) => ({ ...m, page: 1 }));
                             }}
-                            style={{ width: 400 }}
+                            style={{ width: isMobile ? "100%" : 300 }}
+                        />
+                        <Select
+                            allowClear
+                            placeholder="Status"
+                            value={statusFilter}
+                            onChange={(v) => { setStatusFilter(v); setMeta((m) => ({ ...m, page: 1 })); }}
+                            style={{ width: 140 }}
+                            options={[
+                                { value: "active", label: "Active" },
+                                { value: "pending", label: "Pending" },
+                                { value: "rejected", label: "Rejected" },
+                            ]}
+                        />
+                        <Select
+                            allowClear
+                            showSearch
+                            placeholder="Perusahaan"
+                            value={companyFilter}
+                            onChange={(v) => { setCompanyFilter(v); setMeta((m) => ({ ...m, page: 1 })); }}
+                            options={companyOptions}
+                            style={{ width: 190 }}
+                        />
+                        <DatePicker.RangePicker
+                            value={dateRange}
+                            onChange={(v) => { setDateRange(v); setMeta((m) => ({ ...m, page: 1 })); }}
+                            format="DD/MM/YYYY"
+                            placeholder={["Tgl Awal", "Tgl Akhir"]}
                         />
                         <Button
+                            onClick={() => {
+                                setQ("");
+                                setStatusFilter(null);
+                                setCompanyFilter(null);
+                                setDateRange(null);
+                                setMeta((m) => ({ ...m, page: 1 }));
+                            }}
+                        >
+                            Reset
+                        </Button>
+                        <Button
                             icon={<ReloadOutlined />}
-                            onClick={() => fetchData(meta.page, meta.pageSize, q)}
+                            onClick={() => fetchData(meta.page, meta.pageSize)}
                         >
                             Reload
                         </Button>
@@ -345,14 +388,15 @@ export default function AgreementIndex() {
                 <Table
                     rowKey={(r) => r.agreement_id || r.agreement_number}
                     columns={columns}
-                    dataSource={rows}
+                    dataSource={filteredRows}
                     loading={loading}
                     pagination={{
                         current: meta.page,
                         pageSize: meta.pageSize,
-                        total: meta.total,
+                        total: filteredRows.length,
                         showSizeChanger: true,
-                        onChange: (p, ps) => fetchData(p, ps, q),
+                        showTotal: (t) => `Total ${t} agreement`,
+                        onChange: (p, ps) => setMeta((m) => ({ ...m, page: p, pageSize: ps })),
                     }}
                     size="middle"
                     scroll={{ x: 900 }}

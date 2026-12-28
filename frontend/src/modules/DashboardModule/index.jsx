@@ -22,6 +22,8 @@ import FactoryAttendanceDashboard from './components/FactoryAttendanceDashboard'
 
 import { selectMoneyFormat } from '@/redux/settings/selectors';
 import { useSelector } from 'react-redux';
+import { API_BASE_URL } from '@/config/serverApiConfig';
+import YearlyExcelExportButton from '@/components/YearlyExcelExportButton';
 
 export default function DashboardModule() {
   const translate = useLanguage();
@@ -29,7 +31,7 @@ export default function DashboardModule() {
   const [chartTabKey, setChartTabKey] = useState('line');
   const [recentTabKey, setRecentTabKey] = useState('absen_today');
   const [attendanceMode, setAttendanceMode] = useState('staff'); // 'staff' | 'factory'
-  const [selectedEntitasIds, setSelectedEntitasIds] = useState([]);
+  const [selectedWorkUnitIds, setSelectedWorkUnitIds] = useState([]);
   const { moneyFormatter } = useMoney();
   const money_format_settings = useSelector(selectMoneyFormat);
 
@@ -177,37 +179,54 @@ export default function DashboardModule() {
               ? 'Dashboard Absensi — Pekerja Pabrik (Harian & Borongan)'
               : 'Dashboard Absensi — Karyawan Staf'}
           </div>
-          <Segmented
-            value={attendanceMode}
-            onChange={setAttendanceMode}
-            options={[
-              {
-                label: (
-                  <span style={{ padding: '0 6px', fontWeight: 600 }}>
-                    <UserOutlined style={{ marginRight: 6 }} />
-                    Karyawan Staf
-                  </span>
-                ),
-                value: 'staff',
-              },
-              {
-                label: (
-                  <span style={{ padding: '0 6px', fontWeight: 600 }}>
-                    <TeamOutlined style={{ marginRight: 6 }} />
-                    Pekerja Harian / Borongan
-                  </span>
-                ),
-                value: 'factory',
-              },
-            ]}
-          />
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+            <Segmented
+              value={attendanceMode}
+              onChange={setAttendanceMode}
+              options={[
+                {
+                  label: (
+                    <span style={{ padding: '0 6px', fontWeight: 600 }}>
+                      <UserOutlined style={{ marginRight: 6 }} />
+                      Karyawan Staf
+                    </span>
+                  ),
+                  value: 'staff',
+                },
+                {
+                  label: (
+                    <span style={{ padding: '0 6px', fontWeight: 600 }}>
+                      <TeamOutlined style={{ marginRight: 6 }} />
+                      Pekerja Harian / Borongan
+                    </span>
+                  ),
+                  value: 'factory',
+                },
+              ]}
+            />
+            <YearlyExcelExportButton
+              baseUrl={API_BASE_URL}
+              endpoint={attendanceMode === 'factory' ? 'factory/admin/attendance/export-yearly' : 'attendance/export-yearly'}
+              filePrefix={attendanceMode === 'factory' ? 'Laporan_Absensi_Pabrik_Yearly' : 'Laporan_Absensi_Staf_Yearly'}
+              modalTitle={
+                attendanceMode === 'factory'
+                  ? 'Download Laporan Absensi Pabrik (Yearly Excel)'
+                  : 'Download Laporan Absensi Staf (Yearly Excel)'
+              }
+              description={
+                attendanceMode === 'factory'
+                  ? 'File Excel berisi Summary & Chart bulanan, rekap per OS/vendor, ringkasan pekerja, dan detail log scan pabrik.'
+                  : 'File Excel berisi Summary & Chart bulanan, rekap per departemen, ringkasan karyawan, dan detail log absensi staf.'
+              }
+            />
+          </div>
         </div>
 
         {attendanceMode === 'factory' ? (
           <FactoryAttendanceDashboard />
         ) : (
           <>
-            <AttendanceAnalyticsSection onEntitasChange={setSelectedEntitasIds} />
+            <AttendanceAnalyticsSection onWorkUnitChange={setSelectedWorkUnitIds} />
         <div className="space30"></div>
         {isMobile ? (
           <div
@@ -224,9 +243,9 @@ export default function DashboardModule() {
                 value={recentTabKey}
                 onChange={setRecentTabKey}
                 options={[
-                  { label: '❌ Tidak Hadir', value: 'absen_today' },
-                  { label: '⚠️ Telat (Today)', value: 'telat_today' },
-                  { label: '🏆 Top Telat', value: 'top_telat_monthly' },
+                  { label: 'Tidak Hadir', value: 'absen_today' },
+                  { label: 'Telat Hari Ini', value: 'telat_today' },
+                  { label: 'Top Telat', value: 'top_telat_monthly' },
                 ]}
                 style={{
                   padding: 4,
@@ -246,7 +265,7 @@ export default function DashboardModule() {
                   </span>
                   <Tag color="error">Hari Ini</Tag>
                 </div>
-                <RecentTable entity={'absen_today'} entitasIds={selectedEntitasIds} dataTableColumns={dataTableColumnsAbsen} />
+                <RecentTable entity={'absen_today'} workUnitIds={selectedWorkUnitIds} dataTableColumns={dataTableColumnsAbsen} />
               </div>
 
               <div style={{ display: recentTabKey === 'telat_today' ? 'block' : 'none' }}>
@@ -256,7 +275,7 @@ export default function DashboardModule() {
                   </span>
                   <Tag color="warning">Hari Ini</Tag>
                 </div>
-                <RecentTable entity={'telat_today'} entitasIds={selectedEntitasIds} dataTableColumns={dataTableColumns} />
+                <RecentTable entity={'telat_today'} workUnitIds={selectedWorkUnitIds} dataTableColumns={dataTableColumns} />
               </div>
 
               <div style={{ display: recentTabKey === 'top_telat_monthly' ? 'block' : 'none' }}>
@@ -266,7 +285,7 @@ export default function DashboardModule() {
                   </span>
                   <Tag color="processing">Bulan Ini</Tag>
                 </div>
-                <RecentTable entity={'top_telat_monthly'} entitasIds={selectedEntitasIds} dataTableColumns={dataTableColumnsTop} />
+                <RecentTable entity={'top_telat_monthly'} workUnitIds={selectedWorkUnitIds} dataTableColumns={dataTableColumnsTop} />
               </div>
             </div>
           </div>
@@ -326,7 +345,7 @@ export default function DashboardModule() {
                 </div>
 
                 <div style={{ flex: 1 }}>
-                  <RecentTable entity={'absen_today'} entitasIds={selectedEntitasIds} dataTableColumns={dataTableColumnsAbsen} />
+                  <RecentTable entity={'absen_today'} workUnitIds={selectedWorkUnitIds} dataTableColumns={dataTableColumnsAbsen} />
                 </div>
               </div>
             </Col>
@@ -385,7 +404,7 @@ export default function DashboardModule() {
                 </div>
 
                 <div style={{ flex: 1 }}>
-                  <RecentTable entity={'telat_today'} entitasIds={selectedEntitasIds} dataTableColumns={dataTableColumns} />
+                  <RecentTable entity={'telat_today'} workUnitIds={selectedWorkUnitIds} dataTableColumns={dataTableColumns} />
                 </div>
               </div>
             </Col>
@@ -444,7 +463,7 @@ export default function DashboardModule() {
                 </div>
 
                 <div style={{ flex: 1 }}>
-                  <RecentTable entity={'top_telat_monthly'} entitasIds={selectedEntitasIds} dataTableColumns={dataTableColumnsTop} />
+                  <RecentTable entity={'top_telat_monthly'} workUnitIds={selectedWorkUnitIds} dataTableColumns={dataTableColumnsTop} />
                 </div>
               </div>
             </Col>

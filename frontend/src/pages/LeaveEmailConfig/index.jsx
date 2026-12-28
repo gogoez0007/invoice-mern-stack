@@ -30,8 +30,9 @@ import {
 } from '@ant-design/icons';
 import { leaveApprovalService } from '@/request/leaveApprovalService';
 import useResponsive from '@/hooks/useResponsive';
+import PageHeaderBanner from '@/components/PageHeaderBanner';
 
-const { Title, Text, Paragraph } = Typography;
+const { Text } = Typography;
 
 export default function LeaveEmailConfigPage() {
   const { isMobile } = useResponsive();
@@ -137,68 +138,27 @@ export default function LeaveEmailConfigPage() {
   };
 
   return (
-    <div style={{ padding: isMobile ? 12 : 24, maxWidth: 1100, margin: '0 auto' }}>
-      {/* Header Banner */}
-      <Card
-        className="shadow-sm"
-        style={{
-          marginBottom: 20,
-          borderRadius: 14,
-          background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 50%, #38bdf8 100%)',
-          color: '#ffffff',
-          border: 'none',
-        }}
-      >
-        <Row justify="space-between" align="middle" gutter={[16, 16]}>
-          <Col xs={24} md={18}>
-            <Space align="center" size={14}>
-              <div
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  padding: 12,
-                  borderRadius: 12,
-                  display: 'flex',
-                  alignItems: 'center',
-                }}
-              >
-                <MailOutlined style={{ fontSize: 28, color: '#ffffff' }} />
-              </div>
-              <div>
-                <Title level={3} style={{ color: '#ffffff', margin: 0, fontWeight: 700 }}>
-                  Setup Server Email Approval Izin
-                </Title>
-                <Paragraph style={{ color: 'rgba(255,255,255,0.85)', margin: 0, fontSize: 13.5 }}>
-                  Konfigurasi server SMTP untuk pengiriman otomatis notifikasi persetujuan izin kepada approver eksternal.
-                  Mendukung <strong>port kustom</strong> (misalnya port 1081, 587, 465, 25, 2525) dan handshake diagnostik real-time.
-                </Paragraph>
-              </div>
-            </Space>
-          </Col>
-          <Col xs={24} md={6} style={{ textAlign: isMobile ? 'left' : 'right' }}>
-            <Button
-              icon={<ReloadOutlined />}
-              onClick={fetchConfig}
-              loading={loading}
-              style={{ borderRadius: 8 }}
-            >
-              Muat Ulang
-            </Button>
-          </Col>
-        </Row>
-      </Card>
+    <div style={{ padding: isMobile ? 12 : 20, maxWidth: 1100, margin: '0 auto' }}>
+      <PageHeaderBanner
+        icon={<MailOutlined />}
+        title="Konfigurasi Email Approval"
+        extra={
+          <Button icon={<ReloadOutlined />} onClick={fetchConfig} loading={loading}>
+            Muat Ulang
+          </Button>
+        }
+      />
 
-      <Row gutter={[24, 24]}>
+      <Row gutter={[16, 16]}>
         {/* Form Configuration Column */}
         <Col xs={24} lg={15}>
           <Card
             title={
-              <Space>
-                <ApiOutlined style={{ color: '#2563eb' }} />
+              <Space size={8}>
+                <ApiOutlined style={{ color: '#339393' }} />
                 <span>Parameter Server SMTP</span>
-                <Tag color="cyan">Dukungan Port Kustom Aktif</Tag>
               </Space>
             }
-            style={{ borderRadius: 12 }}
           >
             <Form
               form={form}
@@ -213,33 +173,20 @@ export default function LeaveEmailConfigPage() {
                 <Col xs={24} sm={16}>
                   <Form.Item
                     name="smtp_host"
-                    label="SMTP Host / Server"
+                    label="SMTP Host"
                     rules={[{ required: true, message: 'SMTP Host wajib diisi' }]}
-                    extra="Nama domain atau IP server surat keluar (contoh: mailinbox.delmargroup.co.id, smtp.gmail.com)"
                   >
-                    <Input placeholder="mailinbox.delmargroup.co.id" style={{ borderRadius: 6 }} />
+                    <Input placeholder="mailinbox.delmargroup.co.id" />
                   </Form.Item>
                 </Col>
                 <Col xs={24} sm={8}>
                   <Form.Item
                     name="smtp_port"
-                    label={
-                      <Space>
-                        <span>Port SMTP</span>
-                        <Tag color="geekblue" style={{ fontSize: 11 }}>
-                          Bisa Custom Port!
-                        </Tag>
-                      </Space>
-                    }
+                    label="Port SMTP"
+                    tooltip="Mendukung port standar maupun kustom, misal 1081, 465, 587, 25, 2525"
                     rules={[{ required: true, message: 'Port wajib diisi' }]}
-                    extra="Port bebas: 1081, 465, 587, 25, 2525"
                   >
-                    <InputNumber
-                      min={1}
-                      max={65535}
-                      style={{ width: '100%', borderRadius: 6 }}
-                      placeholder="1081"
-                    />
+                    <InputNumber min={1} max={65535} style={{ width: '100%' }} placeholder="1081" />
                   </Form.Item>
                 </Col>
               </Row>
@@ -248,24 +195,24 @@ export default function LeaveEmailConfigPage() {
                 <Col xs={24} sm={12}>
                   <Form.Item
                     name="smtp_secure"
-                    label="Protokol Keamanan / Enkripsi"
+                    label="Protokol Keamanan"
                     rules={[{ required: true }]}
                   >
-                    <Select style={{ borderRadius: 6 }}>
-                      <Select.Option value="ssl">SSL / TLS (Direct TLS, port 465 / 1081)</Select.Option>
-                      <Select.Option value="starttls">STARTTLS (Opportunistic TLS, port 587)</Select.Option>
+                    <Select>
+                      <Select.Option value="ssl">SSL / TLS</Select.Option>
+                      <Select.Option value="starttls">STARTTLS</Select.Option>
                       <Select.Option value="tls">TLS Standard</Select.Option>
-                      <Select.Option value="none">Tanpa Enkripsi (Plain Text, port 25)</Select.Option>
+                      <Select.Option value="none">Tanpa Enkripsi</Select.Option>
                     </Select>
                   </Form.Item>
                 </Col>
                 <Col xs={24} sm={12}>
                   <Form.Item
                     name="smtp_user"
-                    label="Username SMTP / Akun"
+                    label="Username SMTP"
                     rules={[{ required: true, message: 'Username SMTP wajib diisi' }]}
                   >
-                    <Input placeholder="info@nuseafood.com" style={{ borderRadius: 6 }} />
+                    <Input placeholder="info@nuseafood.com" />
                   </Form.Item>
                 </Col>
               </Row>
@@ -275,58 +222,45 @@ export default function LeaveEmailConfigPage() {
                   <Form.Item
                     name="smtp_pass"
                     label="Password SMTP"
-                    extra="Biarkan berisi bulatan sandi jika tidak ingin mengubah password yang tersimpan."
+                    tooltip="Biarkan tidak berubah bila tidak ingin mengganti password tersimpan."
                   >
                     <Input.Password
                       placeholder="Masukkan password akun SMTP"
                       prefix={<LockOutlined style={{ color: '#94a3b8' }} />}
-                      style={{ borderRadius: 6 }}
                     />
                   </Form.Item>
                 </Col>
               </Row>
 
-              <Divider style={{ margin: '16px 0' }} />
+              <Divider style={{ margin: '12px 0 16px' }} />
 
-              <Title level={5} style={{ margin: '0 0 12px', color: '#1e293b' }}>
-                Identitas Pengirim (From Header)
-              </Title>
+              <div style={{ fontSize: 14, fontWeight: 600, color: '#0f172a', marginBottom: 12 }}>
+                Identitas Pengirim
+              </div>
 
               <Row gutter={16}>
                 <Col xs={24} sm={12}>
                   <Form.Item
                     name="from_name"
-                    label="Nama Pengirim (Sender Name)"
+                    label="Nama Pengirim"
                     rules={[{ required: true, message: 'Nama pengirim wajib diisi' }]}
                   >
-                    <Input placeholder="HRD Hermes360 - Izin Karyawan" style={{ borderRadius: 6 }} />
+                    <Input placeholder="HRD Hermes360 - Izin Karyawan" />
                   </Form.Item>
                 </Col>
                 <Col xs={24} sm={12}>
                   <Form.Item
                     name="from_email"
-                    label="Alamat Email Pengirim (From Email)"
+                    label="Email Pengirim"
                     rules={[{ required: true, type: 'email', message: 'Email pengirim tidak valid' }]}
                   >
-                    <Input placeholder="recruitment@delmargroup.id" style={{ borderRadius: 6 }} />
+                    <Input placeholder="recruitment@delmargroup.id" />
                   </Form.Item>
                 </Col>
               </Row>
 
-              <div style={{ marginTop: 12 }}>
-                <Button
-                  type="primary"
-                  htmlType="submit"
-                  icon={<SaveOutlined />}
-                  loading={saving}
-                  size="large"
-                  style={{
-                    borderRadius: 8,
-                    background: '#2563eb',
-                    borderColor: '#2563eb',
-                    fontWeight: 600,
-                  }}
-                >
+              <div style={{ marginTop: 8 }}>
+                <Button type="primary" htmlType="submit" icon={<SaveOutlined />} loading={saving}>
                   Simpan Konfigurasi Email
                 </Button>
               </div>
@@ -338,58 +272,48 @@ export default function LeaveEmailConfigPage() {
         <Col xs={24} lg={9}>
           <Card
             title={
-              <Space>
-                <ThunderboltOutlined style={{ color: '#ea580c' }} />
-                <span>Uji Koneksi & Handshake</span>
+              <Space size={8}>
+                <ThunderboltOutlined style={{ color: '#339393' }} />
+                <span>Uji Koneksi</span>
               </Space>
             }
-            style={{ borderRadius: 12, marginBottom: 20 }}
+            style={{ marginBottom: 16 }}
           >
-            <Paragraph style={{ fontSize: 13, color: '#64748b', lineHeight: 1.5 }}>
-              Lakukan pengujian langsung ke port kustom server SMTP Anda. Sistem akan melakukan tes socket TCP
-              dan mengirimkan email diagnostik ke alamat yang Anda tentukan.
-            </Paragraph>
-
             <Form.Item label="Email Tujuan Pengujian" style={{ marginBottom: 12 }}>
               <Input
                 placeholder="nama@delmargroup.id"
                 value={testEmailInput}
                 onChange={(e) => setTestEmailInput(e.target.value)}
-                style={{ borderRadius: 6 }}
               />
             </Form.Item>
 
             <Button
-              type="primary"
               icon={<SendOutlined />}
               onClick={handleTestConnection}
               loading={testing}
               block
               style={{
-                borderRadius: 8,
-                background: '#ea580c',
-                borderColor: '#ea580c',
-                fontWeight: 600,
-                height: 40,
+                borderColor: '#339393',
+                color: '#287878',
               }}
             >
               Uji Koneksi & Kirim Email Test
             </Button>
 
             {testResult && (
-              <div style={{ marginTop: 16 }}>
+              <div style={{ marginTop: 14 }}>
                 <Alert
                   type={testResult.status === 'success' ? 'success' : 'error'}
                   message={
-                    <Text strong style={{ fontSize: 13.5 }}>
-                      {testResult.status === 'success' ? 'Pengujian Sukses!' : 'Pengujian Gagal'}
+                    <Text strong style={{ fontSize: 13 }}>
+                      {testResult.status === 'success' ? 'Pengujian Sukses' : 'Pengujian Gagal'}
                     </Text>
                   }
                   description={
-                    <div style={{ fontSize: 12.5, marginTop: 4 }}>
+                    <div style={{ fontSize: 12, marginTop: 4 }}>
                       <p style={{ margin: '0 0 6px' }}>{testResult.message}</p>
                       {testResult.details && (
-                        <div style={{ background: 'rgba(0,0,0,0.03)', padding: 8, borderRadius: 6 }}>
+                        <div style={{ background: '#f8fafc', padding: 8, borderRadius: 6, border: '1px solid #e2e8f0' }}>
                           <div><strong>Host:</strong> {testResult.details.host}:{testResult.details.port}</div>
                           <div><strong>Penerima:</strong> {testResult.details.recipient}</div>
                         </div>
@@ -397,31 +321,17 @@ export default function LeaveEmailConfigPage() {
                     </div>
                   }
                   showIcon
-                  style={{ borderRadius: 8 }}
                 />
               </div>
             )}
           </Card>
 
-          <Card
-            size="small"
-            style={{
-              background: '#f8fafc',
-              border: '1px solid #e2e8f0',
-              borderRadius: 10,
-            }}
-          >
-            <Space align="start">
-              <InfoCircleOutlined style={{ color: '#0284c7', fontSize: 18, marginTop: 2 }} />
-              <div>
-                <Text strong style={{ fontSize: 13, color: '#0f172a' }}>
-                  Panduan Port Kustom
-                </Text>
-                <Paragraph style={{ fontSize: 12, color: '#64748b', margin: '4px 0 0', lineHeight: 1.5 }}>
-                  Server email Delta Marine Group menggunakan port internal <strong>1081</strong> dengan protokol SSL/TLS.
-                  Jika menggunakan penyedia lain (seperti Gmail atau Mailgun), gunakan port 587 (STARTTLS) atau 465 (SSL).
-                </Paragraph>
-              </div>
+          <Card size="small" style={{ background: '#f8fafc', borderColor: '#e2e8f0' }}>
+            <Space align="start" size={8}>
+              <InfoCircleOutlined style={{ color: '#339393', fontSize: 16, marginTop: 2 }} />
+              <Text style={{ fontSize: 12, color: '#64748b', lineHeight: 1.5 }}>
+                Port internal Delta Marine: <strong>1081</strong> (SSL/TLS). Penyedia eksternal umumnya memakai port 587 atau 465.
+              </Text>
             </Space>
           </Card>
         </Col>

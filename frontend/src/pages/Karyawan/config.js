@@ -32,8 +32,8 @@ export const fields = {
     type: 'select',
     required: false,
     options: [
-      { value: 1, label: 'Aktif Bekerja (ON)' },
-      { value: 0, label: 'Non-Aktif / Resign (OFF)' },
+      { value: 1, label: 'Aktif' },
+      { value: 0, label: 'Nonaktif' },
     ],
     defaultValue: 1,
   },

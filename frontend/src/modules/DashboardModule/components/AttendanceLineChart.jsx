@@ -209,12 +209,11 @@ function CustomLineTooltip({ active, payload, label, onOpenDetail }) {
         }}
         style={{
           width: "100%",
-          borderRadius: 8,
-          fontSize: 11.5,
-          fontWeight: 600,
-          background: "linear-gradient(135deg, #0284c7, #0369a1)",
-          borderColor: "#0284c7",
-          boxShadow: "0 2px 6px rgba(2, 132, 199, 0.25)",
+          borderRadius: 6,
+          fontSize: 12,
+          fontWeight: 500,
+          background: "#339393",
+          borderColor: "#339393",
         }}
       >
         Lihat Detail Absensi
@@ -230,8 +229,8 @@ export default function AttendanceLineChart({ title = "Tren Absensi" }) {
   const [isLoading, setIsLoading] = useState(false);
   const [selectedLines, setSelectedLines] = useState(LINE_CONFIGS.map((opt) => opt.key));
   const [showLabels, setShowLabels] = useState(true);
-  const [entitasList, setEntitasList] = useState([]);
-  const [selectedEntitasIds, setSelectedEntitasIds] = useState([]);
+  const [workUnitList, setWorkUnitList] = useState([]);
+  const [selectedWorkUnitIds, setSelectedWorkUnitIds] = useState([]);
 
   // Detail Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -241,17 +240,17 @@ export default function AttendanceLineChart({ title = "Tren Absensi" }) {
   const [modalFilterStatus, setModalFilterStatus] = useState("SEMUA");
   const [modalSearch, setModalSearch] = useState("");
 
-  // Fetch Entitas Master
+  // Fetch Work Unit Master (RBAC-scoped)
   useEffect(() => {
     let isMounted = true;
     (async () => {
       try {
-        const res = await request.get_entitas();
+        const res = await request.get_work_units();
         if (isMounted && Array.isArray(res)) {
-          setEntitasList(res);
+          setWorkUnitList(res);
         }
       } catch (err) {
-        console.warn("Gagal mengambil master entitas:", err);
+        console.warn("Gagal mengambil daftar work unit:", err);
       }
     })();
     return () => {
@@ -259,16 +258,16 @@ export default function AttendanceLineChart({ title = "Tren Absensi" }) {
     };
   }, []);
 
-  // Fetch Attendance Line Stats with Date Range & Entitas
-  const fetchData = async (range = dateRange, entIds = selectedEntitasIds) => {
+  // Fetch Attendance Line Stats with Date Range & Work Unit
+  const fetchData = async (range = dateRange, wuIds = selectedWorkUnitIds) => {
     setIsLoading(true);
     try {
       const startDate = range?.[0] ? range[0].format("YYYY-MM-DD") : dayjs().startOf("month").format("YYYY-MM-DD");
       const endDate = range?.[1] ? range[1].format("YYYY-MM-DD") : dayjs().format("YYYY-MM-DD");
 
       const options = { startDate, endDate };
-      if (entIds && entIds.length > 0) {
-        options.entitas_ids = entIds.join(",");
+      if (wuIds && wuIds.length > 0) {
+        options.work_unit_ids = wuIds.join(",");
       }
 
       const response = await request.line_stats({
@@ -286,8 +285,8 @@ export default function AttendanceLineChart({ title = "Tren Absensi" }) {
   };
 
   useEffect(() => {
-    fetchData(dateRange, selectedEntitasIds);
-  }, [dateRange, selectedEntitasIds]);
+    fetchData(dateRange, selectedWorkUnitIds);
+  }, [dateRange, selectedWorkUnitIds]);
 
   // Handler Buka Modal Detail dari Tooltip / Titik
   const handleOpenDetailModal = async (targetDate) => {
@@ -302,7 +301,7 @@ export default function AttendanceLineChart({ title = "Tren Absensi" }) {
     try {
       const res = await request.attendance_daily_detail({
         date: formattedDate,
-        entitas_ids: selectedEntitasIds.length > 0 ? selectedEntitasIds.join(",") : undefined,
+        work_unit_ids: selectedWorkUnitIds.length > 0 ? selectedWorkUnitIds.join(",") : undefined,
       });
       setModalData(res || { summary: {}, employees: [] });
     } catch (err) {
@@ -485,7 +484,7 @@ export default function AttendanceLineChart({ title = "Tren Absensi" }) {
           );
         }
         if (record.status_presensi === "TIDAK_ABSEN") {
-          return <Tag color="error">Tidak Hadir (Alpa)</Tag>;
+          return <Tag color="error">Tidak Hadir</Tag>;
         }
         return <Tag color="success">Hadir Bekerja</Tag>;
       },
@@ -535,9 +534,9 @@ export default function AttendanceLineChart({ title = "Tren Absensi" }) {
           </Text>
         </div>
 
-        {/* Filters: Entitas & Date Range Picker */}
+        {/* Filters: Work Unit & Date Range Picker */}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          {/* Multi-Select Entitas */}
+          {/* Multi-Select Work Unit */}
           <Select
             mode="multiple"
             allowClear
@@ -545,17 +544,17 @@ export default function AttendanceLineChart({ title = "Tren Absensi" }) {
             placeholder={
               <span>
                 <ApartmentOutlined style={{ marginRight: 5 }} />
-                Semua Entitas
+                Semua Work Unit
               </span>
             }
-            value={selectedEntitasIds}
-            onChange={(val) => setSelectedEntitasIds(val)}
+            value={selectedWorkUnitIds}
+            onChange={(val) => setSelectedWorkUnitIds(val)}
             style={{ minWidth: 180, maxWidth: 260 }}
             size="middle"
           >
-            {entitasList.map((e) => (
-              <Option key={e.id} value={e.id}>
-                {e.name}
+            {workUnitList.map((w) => (
+              <Option key={w.id} value={w.id}>
+                {w.name}
               </Option>
             ))}
           </Select>
@@ -570,7 +569,7 @@ export default function AttendanceLineChart({ title = "Tren Absensi" }) {
             style={{ width: 245 }}
             presets={[
               {
-                label: "Bulan Ini (s/d Hari Ini)",
+                label: "Bulan Ini",
                 value: [dayjs().startOf("month"), dayjs()],
               },
               {

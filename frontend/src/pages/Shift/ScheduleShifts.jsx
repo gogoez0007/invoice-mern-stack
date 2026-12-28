@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
     Button, Space, Table, Popconfirm, message, Card, Tag, Typography,
-    Select, DatePicker, Tooltip, Divider
+    Select, DatePicker, Tooltip, Divider, Input
 } from "antd";
 import {
-    SaveOutlined, ReloadOutlined, ArrowLeftOutlined, DeleteOutlined, CalendarOutlined
+    SaveOutlined, ReloadOutlined, ArrowLeftOutlined, DeleteOutlined, CalendarOutlined, SearchOutlined
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
@@ -12,9 +12,10 @@ import { API_BASE_URL } from "@/config/serverApiConfig";
 import storePersist from "@/redux/storePersist";
 import dayjs from "dayjs";
 import "dayjs/locale/id";
+import PageHeaderBanner from "@/components/PageHeaderBanner";
 dayjs.locale("id");
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const { MonthPicker } = DatePicker;
 
 function includeToken() {
@@ -25,6 +26,12 @@ function includeToken() {
         axios.defaults.headers.common["Authorization"] = `Bearer ${auth.current.token}`;
     } else {
         delete axios.defaults.headers.common["Authorization"];
+    }
+    const username = auth?.current?.username || auth?.current?.name;
+    if (username) {
+        axios.defaults.headers.common["x-auth-user"] = username;
+    } else {
+        delete axios.defaults.headers.common["x-auth-user"];
     }
 }
 
@@ -50,12 +57,17 @@ export default function ShiftScheduleMonthlyEditor() {
     const navigate = useNavigate();
 
     // filter
-    const [entitasId, setEntitasId] = useState();
+    const [entitasId, setEntitasId] = useState([]);
+    const [hrEntitasFilter, setHrEntitasFilter] = useState([]);
+    const [staffSearch, setStaffSearch] = useState("");
+    const [positionFilter, setPositionFilter] = useState(undefined);
+    const [cellSourceFilter, setCellSourceFilter] = useState(undefined);
     const [month, setMonth] = useState(dayjs().month() + 1);
     const [year, setYear] = useState(dayjs().year());
 
-    // master entitas
+    // master work unit & hr entitas
     const [entitasOptions, setEntitasOptions] = useState([]);
+    const [hrEntitasOptions, setHrEntitasOptions] = useState([]);
     const [entitasMap, setEntitasMap] = useState({});
     const [entitasLoading, setEntitasLoading] = useState(false);
 
@@ -213,15 +225,26 @@ export default function ShiftScheduleMonthlyEditor() {
         try {
             setEntitasLoading(true);
             includeToken();
-            const { data } = await axios.get("entitas");
-            const list = Array.isArray(data) ? data : [];
-            setEntitasOptions(list.map(e => ({ value: e.id, label: e.name })));
-            const map = {};
-            list.forEach(e => { map[e.id] = e.name; });
-            setEntitasMap(map);
+            const [wuRes, entRes] = await Promise.allSettled([
+                axios.get("work-units"),
+                axios.get("entitas"),
+            ]);
+            if (wuRes.status === "fulfilled") {
+                const data = wuRes.value?.data;
+                const list = Array.isArray(data?.result) ? data.result : (Array.isArray(data) ? data : []);
+                setEntitasOptions(list.map(e => ({ value: e.id, label: e.name })));
+                const map = {};
+                list.forEach(e => { map[e.id] = e.name; });
+                setEntitasMap(map);
+            }
+            if (entRes.status === "fulfilled") {
+                const eData = entRes.value?.data;
+                const eList = Array.isArray(eData?.result) ? eData.result : (Array.isArray(eData) ? eData : []);
+                setHrEntitasOptions(eList.map(e => ({ value: e.id, label: e.name })));
+            }
         } catch (e) {
             console.error(e);
-            message.error("Gagal memuat entitas");
+            message.error("Gagal memuat work unit");
         } finally {
             setEntitasLoading(false);
         }
@@ -244,8 +267,9 @@ export default function ShiftScheduleMonthlyEditor() {
     };
 
     const loadMonthly = async () => {
-        if (!entitasId || !month || !year) {
-            message.warning("Pilih entitas, bulan, dan tahun terlebih dahulu");
+        const wuList = Array.isArray(entitasId) ? entitasId : (entitasId ? [entitasId] : []);
+        if (!wuList.length || !month || !year) {
+            message.warning("Pilih minimal 1 work unit, bulan, dan tahun terlebih dahulu");
             return;
         }
         try {
@@ -255,9 +279,12 @@ export default function ShiftScheduleMonthlyEditor() {
             const startDate = dayjs(`${year}-${pad2(month)}-01`).startOf("month").format("YYYY-MM-DD");
             const endDate = dayjs(`${year}-${pad2(month)}-01`).endOf("month").format("YYYY-MM-DD");
 
+            const schedParams = { work_unit_ids: wuList.join(","), month, year };
+            if (hrEntitasFilter.length) schedParams.entitas_ids = hrEntitasFilter.join(",");
+
             const [schedRes, offRes] = await Promise.allSettled([
                 axios.get("shifts/schedules/monthly", {
-                    params: { entitas_id: entitasId, month, year }
+                    params: schedParams
                 }),
                 axios.get("attendance/employee-off-days", {
                     params: { start_date: startDate, end_date: endDate }
@@ -333,13 +360,13 @@ export default function ShiftScheduleMonthlyEditor() {
 
     const clearMonth = async () => {
         if (!entitasId) {
-            message.warning("Pilih entitas terlebih dahulu");
+            message.warning("Pilih work unit terlebih dahulu");
             return;
         }
         try {
             includeToken();
             await axios.post("shifts/schedules/monthly/bulk-clear", {
-                entitas_id: entitasId, month, year
+                work_unit_id: entitasId, month, year
             });
             message.success("Jadwal bulan ini dikosongkan");
             await loadMonthly();
@@ -377,6 +404,32 @@ export default function ShiftScheduleMonthlyEditor() {
         }));
         setChanges(prev => ({ ...prev, [cellKey(user_id, dObj.dateStr)]: newShiftId }));
     };
+
+    const positionOptions = useMemo(() => {
+        const s = new Set(rows.map((r) => r.position).filter(Boolean));
+        return Array.from(s).sort().map((p) => ({ label: p, value: p }));
+    }, [rows]);
+
+    const filteredRows = useMemo(() => {
+        const q = staffSearch.trim().toLowerCase();
+        return rows.filter((r) => {
+            if (hrEntitasFilter.length && !hrEntitasFilter.includes(Number(r.entitas_id))) return false;
+            if (positionFilter && r.position !== positionFilter) return false;
+            if (q && !String(r.name || "").toLowerCase().includes(q) && !String(r.position || "").toLowerCase().includes(q)) {
+                return false;
+            }
+            if (cellSourceFilter) {
+                const userOffMap = offMap[r.user_id] || offMap[Number(r.user_id)] || {};
+                if (cellSourceFilter === "OFF") {
+                    if (Object.keys(userOffMap).length === 0) return false;
+                } else {
+                    const hasMatch = (r.days || []).some((d) => (d?.source || "empty") === cellSourceFilter);
+                    if (!hasMatch) return false;
+                }
+            }
+            return true;
+        });
+    }, [rows, hrEntitasFilter, positionFilter, staffSearch, cellSourceFilter, offMap]);
 
     // ===== columns =====
     const columns = useMemo(() => {
@@ -417,13 +470,13 @@ export default function ShiftScheduleMonthlyEditor() {
             },
             {
                 title: <div className="cal-header-cell"><Text strong>Entitas</Text></div>,
-                dataIndex: "entitas_id",
+                dataIndex: "entitas_name",
                 fixed: "left",
-                width: 110,                 // diperkecil
+                width: 110,
                 className: "sticky-left-2",
                 render: (v) => (
-                    <Tag color="blue" style={{ maxWidth: 100, overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {entitasMap[v] ?? "-"}
+                    <Tag color="blue" style={{ maxWidth: 100, overflow: "hidden", textOverflow: "ellipsis", margin: 0 }}>
+                        {v || "-"}
                     </Tag>
                 ),
             },
@@ -546,43 +599,49 @@ export default function ShiftScheduleMonthlyEditor() {
         <div className="sched-root">
             <style>{styles}</style>
 
-            {/* Header */}
-            <Card
-                className="shadow-sm"
-                style={{
-                    marginBottom: 10,
-                    borderRadius: 12,
-                    background: "linear-gradient(135deg, #2563EB 0%, #06B6D4 100%)",
-                    color: "#fff",
-                }}
-                bodyStyle={{ padding: 10 }}
-            >
-                <Space align="center" size={10} style={{ width: "100%", justifyContent: "space-between" }}>
-                    <Space size={10}>
-                        <Title level={4} style={{ margin: 0, color: "#fff" }}>
-                            Create / Edit Shift Schedule (Bulanan)
-                        </Title>
-                    </Space>
-                    <Button ghost icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)}>
+            <PageHeaderBanner
+                icon={<CalendarOutlined />}
+                title="Jadwal Shift Bulanan"
+                extra={
+                    <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)}>
                         Kembali
                     </Button>
-                </Space>
-            </Card>
+                }
+            />
 
             {/* Toolbar */}
-            <Card className="shadow-sm sched-toolbar" style={{ borderRadius: 12, marginBottom: 10 }}>
+            <Card className="sched-toolbar" style={{ marginBottom: 12 }}>
                 <Space wrap align="center">
                     <div>
-                        <div className="tiny">Entitas</div>
+                        <div className="tiny">Work Unit</div>
                         <Select
+                            mode="multiple"
                             allowClear
                             showSearch
-                            placeholder="Pilih Entitas"
+                            maxTagCount="responsive"
+                            placeholder="Pilih Work Unit"
                             options={entitasOptions}
                             loading={entitasLoading}
                             value={entitasId}
                             onChange={setEntitasId}
-                            style={{ width: 220 }}
+                            style={{ minWidth: 210, maxWidth: 320 }}
+                            optionFilterProp="label"
+                        />
+                    </div>
+
+                    <div>
+                        <div className="tiny">Entitas</div>
+                        <Select
+                            mode="multiple"
+                            allowClear
+                            showSearch
+                            maxTagCount="responsive"
+                            placeholder="Semua Entitas"
+                            options={hrEntitasOptions}
+                            loading={entitasLoading}
+                            value={hrEntitasFilter}
+                            onChange={setHrEntitasFilter}
+                            style={{ minWidth: 165, maxWidth: 250 }}
                             optionFilterProp="label"
                         />
                     </div>
@@ -597,7 +656,50 @@ export default function ShiftScheduleMonthlyEditor() {
                                 setYear(val.year());
                             }}
                             format="MMMM YYYY"
-                            style={{ width: 180 }}
+                            style={{ width: 160 }}
+                        />
+                    </div>
+
+                    <div>
+                        <div className="tiny">Cari Staff</div>
+                        <Input
+                            allowClear
+                            prefix={<SearchOutlined style={{ opacity: 0.5 }} />}
+                            placeholder="Nama / posisi..."
+                            value={staffSearch}
+                            onChange={(e) => setStaffSearch(e.target.value)}
+                            style={{ width: 155 }}
+                        />
+                    </div>
+
+                    <div>
+                        <div className="tiny">Posisi</div>
+                        <Select
+                            allowClear
+                            showSearch
+                            optionFilterProp="label"
+                            placeholder="Semua Posisi"
+                            options={positionOptions}
+                            value={positionFilter}
+                            onChange={setPositionFilter}
+                            style={{ width: 145 }}
+                        />
+                    </div>
+
+                    <div>
+                        <div className="tiny">Status Sel</div>
+                        <Select
+                            allowClear
+                            placeholder="Semua Status"
+                            value={cellSourceFilter}
+                            onChange={setCellSourceFilter}
+                            style={{ width: 130 }}
+                            options={[
+                                { value: "empty", label: "Ada Kosong" },
+                                { value: "default", label: "Default" },
+                                { value: "schedule", label: "Terjadwal" },
+                                { value: "OFF", label: "Ada OFF" },
+                            ]}
                         />
                     </div>
 
@@ -615,7 +717,7 @@ export default function ShiftScheduleMonthlyEditor() {
                     </Button>
 
                     {/* <Popconfirm
-                        title="Kosongkan semua jadwal bulan ini untuk entitas ini?"
+                        title="Kosongkan semua jadwal bulan ini untuk work unit ini?"
                         okText="Ya, kosongkan"
                         cancelText="Batal"
                         onConfirm={clearMonth}
@@ -626,7 +728,7 @@ export default function ShiftScheduleMonthlyEditor() {
 
                 <div style={{ marginTop: 8 }}>
                     <Tag className="pill-default">default</Tag>{" "}
-                    <span className="micro"> : Jadwal shift </span> <em className="micro">default (data karyawan)</em>{" "}
+                    <span className="micro"> : Jadwal shift </span> <em className="micro">default dari data karyawan</em>{" "}
                     <Tag className="pill-schedule">schedule</Tag>{" "}
                     <span className="micro"> : Jadwal shift </span> <em className="micro">input</em>{" "}
                     <Tag className="pill-empty">empty</Tag>{" "}
@@ -637,10 +739,10 @@ export default function ShiftScheduleMonthlyEditor() {
             </Card>
 
             {/* Grid */}
-            <Card className="shadow-sm" style={{ borderRadius: 12 }}>
+            <Card>
                 <Table
                     rowKey="user_id"
-                    dataSource={rows}
+                    dataSource={filteredRows}
                     columns={columns}
                     loading={loading}
                     size="small"

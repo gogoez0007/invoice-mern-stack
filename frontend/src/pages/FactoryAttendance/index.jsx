@@ -43,6 +43,7 @@ import axios from 'axios';
 import dayjs from 'dayjs';
 import { API_BASE_URL, BASE_URL, FACTORY_APK_URL } from '@/config/serverApiConfig';
 import storePersist from '@/redux/storePersist';
+import PageHeaderBanner from '@/components/PageHeaderBanner';
 
 const { Title, Text } = Typography;
 
@@ -109,6 +110,9 @@ export default function FactoryAttendancePage() {
   const [workersLoading, setWorkersLoading] = useState(false);
   const [workerSearch, setWorkerSearch] = useState('');
   const [workerStatusFilter, setWorkerStatusFilter] = useState('all'); // all, active, inactive
+  const [workerOsFilter, setWorkerOsFilter] = useState(undefined);
+  const [workerTypeFilter, setWorkerTypeFilter] = useState(undefined);
+  const [workerDeptFilter, setWorkerDeptFilter] = useState(undefined);
   const [workerModalOpen, setWorkerModalOpen] = useState(false);
   const [editingWorker, setEditingWorker] = useState(null);
   const [workerDetail, setWorkerDetail] = useState(null);
@@ -139,6 +143,9 @@ export default function FactoryAttendancePage() {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryRange, setSummaryRange] = useState([dayjs(), dayjs()]);
   const [summaryWorkerType, setSummaryWorkerType] = useState(undefined);
+  const [summarySearch, setSummarySearch] = useState('');
+  const [summaryOsFilter, setSummaryOsFilter] = useState(undefined);
+  const [summaryShiftFilter, setSummaryShiftFilter] = useState(undefined);
 
   // Raw Scan Log (Audit Log)
   const [reportRows, setReportRows] = useState([]);
@@ -146,6 +153,10 @@ export default function FactoryAttendancePage() {
   const [reportRange, setReportRange] = useState([dayjs(), dayjs()]);
   const [reportAuthMethod, setReportAuthMethod] = useState(undefined);
   const [onlyDuplicates, setOnlyDuplicates] = useState(false);
+  const [reportSearch, setReportSearch] = useState('');
+  const [reportOsFilter, setReportOsFilter] = useState(undefined);
+  const [reportWorkerTypeFilter, setReportWorkerTypeFilter] = useState(undefined);
+  const [reportDeviceFilter, setReportDeviceFilter] = useState(undefined);
 
   const currentUser = useMemo(() => {
     const auth = storePersist.get('auth');
@@ -1063,10 +1074,48 @@ export default function FactoryAttendancePage() {
     }
   };
 
+  const workerByCode = useMemo(() => {
+    const map = new Map();
+    workers.forEach((w) => map.set(w.worker_code, w));
+    return map;
+  }, [workers]);
+
+  const workerDeptOptions = useMemo(() => {
+    const s = new Set(workers.map((w) => w.department).filter(Boolean));
+    return Array.from(s).sort().map((d) => ({ value: d, label: d }));
+  }, [workers]);
+
+  const osFilterOptions = useMemo(() => {
+    const set = new Set();
+    osCodes.forEach((o) => o.os_code && set.add(o.os_code));
+    workers.forEach((w) => w.os_code && set.add(w.os_code));
+    return Array.from(set).sort().map((code) => ({ value: code, label: code }));
+  }, [osCodes, workers]);
+
+  const shiftFilterOptions = useMemo(() => {
+    const set = new Set();
+    shifts.forEach((s) => s.shift_name && set.add(s.shift_name));
+    summaryRows.forEach((r) => r.matched_shift_name && set.add(r.matched_shift_name));
+    return Array.from(set).sort().map((name) => ({ value: name, label: name }));
+  }, [shifts, summaryRows]);
+
+  const deviceFilterOptions = useMemo(() => {
+    const set = new Set();
+    devices.forEach((d) => d.location_label && set.add(d.location_label));
+    reportRows.forEach((r) => {
+      const lbl = r.location_label || r.device_name || r.device_info;
+      if (lbl) set.add(lbl);
+    });
+    return Array.from(set).sort().map((lbl) => ({ value: lbl, label: lbl }));
+  }, [devices, reportRows]);
+
   const offlineCount = devices.filter((d) => d.is_offline_warning).length;
   const filteredWorkers = workers.filter((w) => {
     if (workerStatusFilter === 'active' && !w.is_active) return false;
     if (workerStatusFilter === 'inactive' && w.is_active) return false;
+    if (workerOsFilter && String(w.os_code || '').toUpperCase() !== workerOsFilter) return false;
+    if (workerTypeFilter && w.worker_type !== workerTypeFilter) return false;
+    if (workerDeptFilter && w.department !== workerDeptFilter) return false;
     if (!workerSearch.trim()) return true;
     const q = workerSearch.toLowerCase();
     return (
@@ -1077,6 +1126,39 @@ export default function FactoryAttendancePage() {
       String(w.phone || '').toLowerCase().includes(q)
     );
   });
+
+  const filteredSummaryRows = useMemo(() => {
+    const q = summarySearch.trim().toLowerCase();
+    return summaryRows.filter((r) => {
+      const w = workerByCode.get(r.worker_code);
+      const osCode = String(r.os_code || w?.os_code || '').toUpperCase();
+      if (summaryOsFilter && osCode !== summaryOsFilter) return false;
+      if (summaryShiftFilter && r.matched_shift_name !== summaryShiftFilter) return false;
+      if (q) {
+        const hay = `${r.worker_name || ''} ${r.worker_code || ''} ${r.department || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [summaryRows, workerByCode, summaryOsFilter, summaryShiftFilter, summarySearch]);
+
+  const filteredReportRows = useMemo(() => {
+    const q = reportSearch.trim().toLowerCase();
+    return reportRows.filter((r) => {
+      const w = workerByCode.get(r.worker_code);
+      const osCode = String(r.os_code || w?.os_code || '').toUpperCase();
+      const wType = r.worker_type || w?.worker_type || '';
+      const devLbl = r.location_label || r.device_name || r.device_info || '';
+      if (reportOsFilter && osCode !== reportOsFilter) return false;
+      if (reportWorkerTypeFilter && wType !== reportWorkerTypeFilter) return false;
+      if (reportDeviceFilter && devLbl !== reportDeviceFilter) return false;
+      if (q) {
+        const hay = `${r.worker_name || r.full_name || ''} ${r.worker_code || ''} ${devLbl}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [reportRows, workerByCode, reportOsFilter, reportWorkerTypeFilter, reportDeviceFilter, reportSearch]);
 
   const deviceColumns = [
     {
@@ -1653,18 +1735,50 @@ export default function FactoryAttendancePage() {
           <Space wrap style={{ marginBottom: 12 }}>
             <Input.Search
               placeholder="Cari kode, nama, NIK, HP, bagian..."
-              style={{ width: 260 }}
+              allowClear
+              value={workerSearch}
+              style={{ width: 240 }}
               onChange={(e) => setWorkerSearch(e.target.value)}
             />
             <Select
               value={workerStatusFilter}
               onChange={setWorkerStatusFilter}
-              style={{ width: 140 }}
+              style={{ width: 135 }}
               options={[
                 { value: 'all', label: 'Semua Status' },
                 { value: 'active', label: 'Aktif Saja' },
                 { value: 'inactive', label: 'Nonaktif Saja' },
               ]}
+            />
+            <Select
+              allowClear
+              showSearch
+              placeholder="Kode OS"
+              value={workerOsFilter}
+              onChange={setWorkerOsFilter}
+              style={{ width: 120 }}
+              options={osFilterOptions}
+            />
+            <Select
+              allowClear
+              placeholder="Tipe Pekerja"
+              value={workerTypeFilter}
+              onChange={setWorkerTypeFilter}
+              style={{ width: 130 }}
+              options={[
+                { value: 'HARIAN', label: 'Harian' },
+                { value: 'BORONGAN', label: 'Borongan' },
+                { value: 'NON_STAF', label: 'Non Staf' },
+              ]}
+            />
+            <Select
+              allowClear
+              showSearch
+              placeholder="Bagian / Line"
+              value={workerDeptFilter}
+              onChange={setWorkerDeptFilter}
+              style={{ width: 145 }}
+              options={workerDeptOptions}
             />
             <Button
               type="primary"
@@ -1705,10 +1819,10 @@ export default function FactoryAttendancePage() {
     },
     {
       key: 'tokens',
-      label: 'Token Darurat (4 Digit)',
+      label: 'Token Darurat',
       children: (
         <div style={{ display: 'grid', gridTemplateColumns: '380px 1fr', gap: 16 }}>
-          <Card title="Buat Kode Absensi Darurat (Offline-Ready)" size="small">
+          <Card title="Buat Kode Absensi Darurat" size="small">
             <Form form={tokenForm} layout="vertical" onFinish={handleGenerateToken}>
               <Form.Item
                 name="worker_id"
@@ -1804,7 +1918,7 @@ export default function FactoryAttendancePage() {
             <Select
               allowClear
               placeholder="Semua Tipe"
-              style={{ width: 150 }}
+              style={{ width: 135 }}
               value={summaryWorkerType}
               onChange={setSummaryWorkerType}
               options={[
@@ -1812,6 +1926,31 @@ export default function FactoryAttendancePage() {
                 { value: 'BORONGAN', label: 'Borongan' },
                 { value: 'NON_STAF', label: 'Non Staf' },
               ]}
+            />
+            <Select
+              allowClear
+              showSearch
+              placeholder="Kode OS"
+              style={{ width: 120 }}
+              value={summaryOsFilter}
+              onChange={setSummaryOsFilter}
+              options={osFilterOptions}
+            />
+            <Select
+              allowClear
+              showSearch
+              placeholder="Shift"
+              style={{ width: 145 }}
+              value={summaryShiftFilter}
+              onChange={setSummaryShiftFilter}
+              options={shiftFilterOptions}
+            />
+            <Input
+              allowClear
+              placeholder="Cari nama / kode / bagian..."
+              style={{ width: 200 }}
+              value={summarySearch}
+              onChange={(e) => setSummarySearch(e.target.value)}
             />
             <Button type="primary" icon={<ReloadOutlined />} onClick={fetchSummaryReport}>
               Tampilkan
@@ -1823,7 +1962,7 @@ export default function FactoryAttendancePage() {
           <Table
             rowKey="key"
             loading={summaryLoading}
-            dataSource={summaryRows}
+            dataSource={filteredSummaryRows}
             columns={summaryColumns}
             pagination={{ pageSize: 20 }}
           />
@@ -1843,14 +1982,51 @@ export default function FactoryAttendancePage() {
             <Select
               allowClear
               placeholder="Semua Metode"
-              style={{ width: 160 }}
+              style={{ width: 145 }}
               value={reportAuthMethod}
               onChange={setReportAuthMethod}
               options={[
-                { value: 'FACE', label: 'Wajah (FACE)' },
+                { value: 'FACE', label: 'Wajah' },
                 { value: 'RFID', label: 'Kartu RFID' },
                 { value: 'HR_TOKEN', label: 'Token HR' },
               ]}
+            />
+            <Select
+              allowClear
+              showSearch
+              placeholder="Kode OS"
+              style={{ width: 115 }}
+              value={reportOsFilter}
+              onChange={setReportOsFilter}
+              options={osFilterOptions}
+            />
+            <Select
+              allowClear
+              placeholder="Tipe Pekerja"
+              style={{ width: 130 }}
+              value={reportWorkerTypeFilter}
+              onChange={setReportWorkerTypeFilter}
+              options={[
+                { value: 'HARIAN', label: 'Harian' },
+                { value: 'BORONGAN', label: 'Borongan' },
+                { value: 'NON_STAF', label: 'Non Staf' },
+              ]}
+            />
+            <Select
+              allowClear
+              showSearch
+              placeholder="Pos / Device"
+              style={{ width: 165 }}
+              value={reportDeviceFilter}
+              onChange={setReportDeviceFilter}
+              options={deviceFilterOptions}
+            />
+            <Input
+              allowClear
+              placeholder="Cari nama / kode..."
+              style={{ width: 175 }}
+              value={reportSearch}
+              onChange={(e) => setReportSearch(e.target.value)}
             />
             <Space>
               <Switch checked={onlyDuplicates} onChange={setOnlyDuplicates} />
@@ -1863,7 +2039,7 @@ export default function FactoryAttendancePage() {
           <Table
             rowKey="id"
             loading={reportLoading}
-            dataSource={reportRows}
+            dataSource={filteredReportRows}
             columns={reportColumns}
             pagination={{ pageSize: 20 }}
           />
@@ -1904,11 +2080,14 @@ export default function FactoryAttendancePage() {
   ];
 
   return (
-    <Card>
-      <Title level={4} style={{ marginTop: 0 }}>
-        Absensi Pekerja Pabrik (Harian & Borongan)
-      </Title>
-      <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
+    <div style={{ padding: 20 }}>
+      <PageHeaderBanner
+        icon={<CheckCircleOutlined />}
+        title="Absensi Pekerja Pabrik"
+      />
+      <Card>
+        <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
+      </Card>
 
       {/* Modal Pindah Device */}
       <Modal
@@ -1918,10 +2097,10 @@ export default function FactoryAttendancePage() {
         onCancel={() => setReplaceModalOpen(false)}
         okText="Pindahkan"
       >
-        <p>Device lama akan menjadi REPLACED, dan device baru (khusus status <strong>PENDING</strong>) akan menjadi ACTIVE mewarisi pos ini.</p>
+        <p>Device lama akan menjadi REPLACED, dan device baru berstatus <strong>PENDING</strong> akan menjadi ACTIVE mewarisi pos ini.</p>
         <Select
           style={{ width: '100%' }}
-          placeholder="Pilih device baru (khusus status PENDING)..."
+          placeholder="Pilih device baru berstatus PENDING..."
           notFoundContent="Tidak ada device baru berstatus PENDING"
           value={replaceNewId}
           onChange={setReplaceNewId}
@@ -1942,7 +2121,7 @@ export default function FactoryAttendancePage() {
         onCancel={() => setPinModalOpen(false)}
       >
         <Input
-          placeholder="Masukkan PIN baru (4-6 digit angka)"
+          placeholder="Masukkan PIN baru 4-6 digit angka"
           maxLength={6}
           value={newPinVal}
           onChange={(e) => setNewPinVal(e.target.value)}
@@ -1957,13 +2136,13 @@ export default function FactoryAttendancePage() {
         onCancel={() => setSettingsModalOpen(false)}
       >
         <Form form={settingsForm} layout="vertical">
-          <Form.Item name="offline_alert_threshold_mins" label="Batas Offline Warning (Menit)">
+          <Form.Item name="offline_alert_threshold_mins" label="Batas Offline Warning" tooltip="Dalam menit">
             <InputNumber min={5} max={1440} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="monitor_start_hour" label="Jam Mulai Pantau (HH:MM)">
+          <Form.Item name="monitor_start_hour" label="Jam Mulai Pantau" tooltip="Format HH:MM">
             <Input placeholder="06:00" />
           </Form.Item>
-          <Form.Item name="monitor_end_hour" label="Jam Selesai Pantau (HH:MM)">
+          <Form.Item name="monitor_end_hour" label="Jam Selesai Pantau" tooltip="Format HH:MM">
             <Input placeholder="22:00" />
           </Form.Item>
         </Form>
@@ -1983,16 +2162,16 @@ export default function FactoryAttendancePage() {
           <Form.Item name="shift_name" label="Nama Shift" rules={[{ required: true }]}>
             <Input placeholder="Shift Pagi" />
           </Form.Item>
-          <Form.Item name="start_time" label="Jam Mulai (HH:MM:SS)" rules={[{ required: true }]}>
+          <Form.Item name="start_time" label="Jam Mulai" tooltip="Format HH:MM:SS" rules={[{ required: true }]}>
             <Input placeholder="07:00:00" />
           </Form.Item>
-          <Form.Item name="end_time" label="Jam Selesai (HH:MM:SS)" rules={[{ required: true }]}>
+          <Form.Item name="end_time" label="Jam Selesai" tooltip="Format HH:MM:SS" rules={[{ required: true }]}>
             <Input placeholder="15:00:00" />
           </Form.Item>
-          <Form.Item name="check_in_tolerance_mins" label="Toleransi Jam Masuk (Menit)">
+          <Form.Item name="check_in_tolerance_mins" label="Toleransi Jam Masuk" tooltip="Dalam menit">
             <InputNumber min={15} max={360} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="is_cross_day" label="Shift Malam (Lintas Hari)" valuePropName="checked">
+          <Form.Item name="is_cross_day" label="Shift Malam Lintas Hari" valuePropName="checked">
             <Switch />
           </Form.Item>
           <Form.Item name="is_active" label="Aktif" valuePropName="checked">
@@ -2040,7 +2219,8 @@ export default function FactoryAttendancePage() {
             <Col span={8}>
               <Form.Item
                 name="worker_code"
-                label="Kode Pekerja (Otomatis)"
+                label="Kode Pekerja"
+                tooltip="Dibuat otomatis oleh sistem"
                 extra="Otomatis dari Kode OS."
               >
                 <Input disabled placeholder="Otomatis oleh sistem" />
@@ -2099,7 +2279,8 @@ export default function FactoryAttendancePage() {
             <Col span={8}>
               <Form.Item
                 name="nik"
-                label="NIK (No. KTP)"
+                label="NIK"
+                tooltip="Nomor KTP 16 digit"
                 rules={[
                   { required: true, message: 'NIK wajib diisi (16 digit angka)' },
                   { pattern: /^\d{16}$/, message: 'NIK harus tepat 16 digit angka' },
@@ -2194,10 +2375,10 @@ export default function FactoryAttendancePage() {
           </Row>
 
           <Form.Item name="notes" label="Catatan / Keterangan">
-            <Input.TextArea rows={2} placeholder="Catatan tambahan (opsional)" />
+            <Input.TextArea rows={2} placeholder="Catatan tambahan" />
           </Form.Item>
 
-          <Form.Item label="Upload Foto KTP / SIM (Opsional)">
+          <Form.Item label="Upload Foto KTP / SIM">
             <Space align="center" size={12}>
               <Upload
                 accept="image/*"
@@ -2317,7 +2498,7 @@ export default function FactoryAttendancePage() {
             <Descriptions bordered size="small" column={2}>
               <Descriptions.Item label="Unit / Plant">{workerDetail.unit || '-'}</Descriptions.Item>
               <Descriptions.Item label="Sub Bagian">{workerDetail.sub_department || '-'}</Descriptions.Item>
-              <Descriptions.Item label="NIK (KTP)">{workerDetail.nik || '-'}</Descriptions.Item>
+              <Descriptions.Item label="NIK">{workerDetail.nik || '-'}</Descriptions.Item>
               <Descriptions.Item label="No. HP / WA">{workerDetail.phone || '-'}</Descriptions.Item>
               <Descriptions.Item label="Jenis Kelamin">
                 {workerDetail.gender === 'L'
@@ -2468,7 +2649,8 @@ export default function FactoryAttendancePage() {
             <Col span={12}>
               <Form.Item
                 name="include_yymm"
-                label="Sertakan Tahun-Bulan (YYMM)"
+                label="Sertakan Tahun-Bulan"
+                tooltip="Format YYMM"
                 valuePropName="checked"
               >
                 <Switch checkedChildren="Ya" unCheckedChildren="Tidak" />
@@ -2524,7 +2706,7 @@ export default function FactoryAttendancePage() {
             { title: 'Nama Lengkap', dataIndex: 'full_name' },
             { title: 'Tipe', dataIndex: 'worker_type' },
             { title: 'Bagian', dataIndex: 'department', render: (v) => v || '-' },
-            { title: 'NIK (16 Digit)', dataIndex: 'nik', render: (v) => v || '-' },
+            { title: 'NIK', dataIndex: 'nik', render: (v) => v || '-' },
             {
               title: 'Validasi NIK',
               dataIndex: 'nik_error',
@@ -2587,7 +2769,7 @@ export default function FactoryAttendancePage() {
           </Row>
           <Row gutter={12}>
             <Col span={8}>
-              <Form.Item name="use_year" label="Sertakan Tahun (YY)" valuePropName="checked">
+              <Form.Item name="use_year" label="Sertakan Tahun" tooltip="Format YY" valuePropName="checked">
                 <Switch checkedChildren="Ya" unCheckedChildren="Tidak" />
               </Form.Item>
             </Col>
@@ -2614,6 +2796,6 @@ export default function FactoryAttendancePage() {
           </Form.Item>
         </Form>
       </Modal>
-    </Card>
+    </div>
   );
 }

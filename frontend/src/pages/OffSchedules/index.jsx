@@ -18,6 +18,7 @@ import {
     Typography,
     message
 } from "antd";
+import PageHeaderBanner from "@/components/PageHeaderBanner";
 import {
     CalendarOutlined,
     ReloadOutlined,
@@ -36,6 +37,7 @@ import updateLocale from "dayjs/plugin/updateLocale";
 import "dayjs/locale/id";
 import idID from "antd/locale/id_ID";
 import { API_BASE_URL } from "@/config/serverApiConfig";
+import { leaveApprovalService } from "@/request/leaveApprovalService";
 import storePersist from "@/redux/storePersist";
 
 dayjs.extend(updateLocale);
@@ -104,6 +106,28 @@ export default function EmployeeOffCalendar() {
     const [swapOpen, setSwapOpen] = useState(false);
     const [modalBusy, setModalBusy] = useState(false);
     const [search, setSearch] = useState("");
+    const [workUnitIds, setWorkUnitIds] = useState([]);
+    const [entitasIds, setEntitasIds] = useState([]);
+    const [deptFilter, setDeptFilter] = useState(undefined);
+    const [sourceFilter, setSourceFilter] = useState(undefined);
+    const [filterOpts, setFilterOpts] = useState({ work_units: [], entitas: [], departments: [] });
+
+    useEffect(() => {
+        let mounted = true;
+        (async () => {
+            try {
+                const res = await leaveApprovalService.getFilterOptions();
+                if (mounted && res?.success && res.result) {
+                    setFilterOpts({
+                        work_units: res.result.work_units || [],
+                        entitas: res.result.entitas || [],
+                        departments: res.result.departments || [],
+                    });
+                }
+            } catch (_) {}
+        })();
+        return () => { mounted = false; };
+    }, []);
     const [editingEmployee, setEditingEmployee] = useState(null);
     const [previewDates, setPreviewDates] = useState([]);
     const [selectedDates, setSelectedDates] = useState([]);
@@ -128,10 +152,26 @@ export default function EmployeeOffCalendar() {
     }, [employees, visibleEmployeeIds]);
 
     const filteredEmployees = useMemo(() => {
-        if (!search.trim()) return visibleEmployees;
         const q = search.trim().toLowerCase();
-        return visibleEmployees.filter((e) => e.name.toLowerCase().includes(q));
-    }, [visibleEmployees, search]);
+        return visibleEmployees.filter((e) => {
+            if (q && !String(e.name || "").toLowerCase().includes(q) && !String(e.position || "").toLowerCase().includes(q)) {
+                return false;
+            }
+            if (deptFilter && e.department !== deptFilter && e.position !== deptFilter) return false;
+            if (sourceFilter) {
+                const userOffs = Object.values(offMap[Number(e.id)] || {});
+                const hasSrc = userOffs.some((o) => {
+                    const src = String(o.source || "DEFAULT").toUpperCase();
+                    if (sourceFilter === "SWAP") {
+                        return src === "SWAP" || String(o.reason || "").toLowerCase().includes("tukar");
+                    }
+                    return src === sourceFilter;
+                });
+                if (!hasSrc) return false;
+            }
+            return true;
+        });
+    }, [visibleEmployees, search, deptFilter, sourceFilter, offMap]);
 
     const antdLocaleWithFullWeekdays = useMemo(() => {
         const FULL = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
@@ -186,6 +226,8 @@ export default function EmployeeOffCalendar() {
                     page,
                     items: 10,
                     q,
+                    work_unit_ids: workUnitIds.length ? workUnitIds.join(",") : undefined,
+                    entitas_ids: entitasIds.length ? entitasIds.join(",") : undefined,
                     sortBy: "id",
                     sortValue: "DESC"
                 }
@@ -334,7 +376,10 @@ export default function EmployeeOffCalendar() {
             const { data } = await axios.get("attendance/employee-off-days", {
                 params: {
                     start_date: range.start_date,
-                    end_date: range.end_date
+                    end_date: range.end_date,
+                    work_unit_ids: workUnitIds.length ? workUnitIds.join(",") : undefined,
+                    entitas_ids: entitasIds.length ? entitasIds.join(",") : undefined,
+                    department: deptFilter || undefined,
                 }
             });
 
@@ -348,7 +393,13 @@ export default function EmployeeOffCalendar() {
                 if (!userMap.has(userId)) {
                     userMap.set(userId, {
                         id: userId,
-                        name: row.employee_name || row.name || row.nama || `User ${userId}`
+                        name: row.employee_name || row.name || row.nama || `User ${userId}`,
+                        department: row.department || "",
+                        position: row.position || "",
+                        work_unit_id: row.work_unit_id,
+                        work_unit_name: row.work_unit_name,
+                        entitas_id: row.entitas_id,
+                        entitas_name: row.entitas_name,
                     });
                 }
 
@@ -380,7 +431,7 @@ export default function EmployeeOffCalendar() {
         } finally {
             setLoading(false);
         }
-    }, [range.start_date, range.end_date]);
+    }, [range.start_date, range.end_date, workUnitIds, entitasIds, deptFilter]);
 
     useEffect(() => {
         fetchOffDays();
@@ -602,25 +653,11 @@ export default function EmployeeOffCalendar() {
     return (
         <ConfigProvider locale={antdLocaleWithFullWeekdays}>
             <>
-                <Card
-                    style={{
-                        marginBottom: 16,
-                        borderRadius: 12,
-                        background: "linear-gradient(135deg, #1677ff 0%, #00b96b 100%)",
-                        color: "#fff",
-                        boxShadow: "0 8px 24px rgba(0,0,0,0.1)"
-                    }}
-                    bodyStyle={{ padding: "16px 24px" }}
-                >
-                    <Space style={{ width: "100%", justifyContent: "space-between" }} align="center" wrap>
-                        <Space>
-                            <CalendarOutlined style={{ fontSize: 24 }} />
-                            <Title level={4} style={{ margin: 0, color: "#fff" }}>
-                                Jadwal OFF Karyawan
-                            </Title>
-                        </Space>
-
-                        <Space wrap>
+                <PageHeaderBanner
+                    icon={<CalendarOutlined />}
+                    title="Jadwal OFF"
+                    extra={
+                        <>
                             <DatePicker
                                 picker="month"
                                 allowClear={false}
@@ -629,35 +666,29 @@ export default function EmployeeOffCalendar() {
                                 format="MMMM YYYY"
                                 style={{ width: 180 }}
                             />
-
                             <Tooltip title="Tahun Sebelumnya">
-                                <Button ghost icon={<DoubleLeftOutlined />} onClick={() => setMonthVal((v) => v.add(-1, "year"))} />
+                                <Button icon={<DoubleLeftOutlined />} onClick={() => setMonthVal((v) => v.add(-1, "year"))} />
                             </Tooltip>
-
                             <Tooltip title="Bulan Sebelumnya">
-                                <Button ghost icon={<LeftOutlined />} onClick={() => setMonthVal((v) => v.add(-1, "month"))} />
+                                <Button icon={<LeftOutlined />} onClick={() => setMonthVal((v) => v.add(-1, "month"))} />
                             </Tooltip>
-
-                            <Button ghost onClick={() => setMonthVal(dayjs())}>
+                            <Button onClick={() => setMonthVal(dayjs())}>
                                 Bulan Ini
                             </Button>
-
                             <Tooltip title="Bulan Berikutnya">
-                                <Button ghost icon={<RightOutlined />} onClick={() => setMonthVal((v) => v.add(1, "month"))} />
+                                <Button icon={<RightOutlined />} onClick={() => setMonthVal((v) => v.add(1, "month"))} />
                             </Tooltip>
-
                             <Tooltip title="Tahun Berikutnya">
-                                <Button ghost icon={<DoubleRightOutlined />} onClick={() => setMonthVal((v) => v.add(1, "year"))} />
+                                <Button icon={<DoubleRightOutlined />} onClick={() => setMonthVal((v) => v.add(1, "year"))} />
                             </Tooltip>
-
                             <Tooltip title="Muat ulang">
-                                <Button ghost icon={<ReloadOutlined />} loading={loading} onClick={fetchOffDays} />
+                                <Button icon={<ReloadOutlined />} loading={loading} onClick={fetchOffDays} />
                             </Tooltip>
-                        </Space>
-                    </Space>
-                </Card>
+                        </>
+                    }
+                />
 
-                <Card style={{ borderRadius: 12, marginBottom: 16, boxShadow: "0 4px 12px rgba(0,0,0,0.05)" }}>
+                <Card style={{ marginBottom: 16 }}>
                     <Space style={{ width: "100%", justifyContent: "space-between" }} align="center" wrap>
                         <Space wrap>
                             <Button type="primary" icon={<PlusOutlined />} onClick={() => openAddModal()}>
@@ -671,10 +702,60 @@ export default function EmployeeOffCalendar() {
                             <Input
                                 allowClear
                                 prefix={<SearchOutlined style={{ opacity: 0.5 }} />}
-                                placeholder="Cari nama karyawan di tabel"
+                                placeholder="Cari nama / posisi di tabel"
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
-                                style={{ width: 240 }}
+                                style={{ width: 210 }}
+                            />
+
+                            <Select
+                                mode="multiple"
+                                allowClear
+                                showSearch
+                                maxTagCount="responsive"
+                                optionFilterProp="label"
+                                placeholder="Filter Work Unit"
+                                value={workUnitIds}
+                                onChange={setWorkUnitIds}
+                                options={filterOpts.work_units.map((w) => ({ label: w.name, value: w.id }))}
+                                style={{ minWidth: 165 }}
+                            />
+
+                            <Select
+                                mode="multiple"
+                                allowClear
+                                showSearch
+                                maxTagCount="responsive"
+                                optionFilterProp="label"
+                                placeholder="Filter Entitas"
+                                value={entitasIds}
+                                onChange={setEntitasIds}
+                                options={filterOpts.entitas.map((e) => ({ label: e.name, value: e.id }))}
+                                style={{ minWidth: 160 }}
+                            />
+
+                            <Select
+                                allowClear
+                                showSearch
+                                optionFilterProp="label"
+                                placeholder="Departemen"
+                                value={deptFilter}
+                                onChange={setDeptFilter}
+                                options={filterOpts.departments.map((d) => ({ label: d, value: d }))}
+                                style={{ width: 150 }}
+                            />
+
+                            <Select
+                                allowClear
+                                placeholder="Sumber OFF"
+                                value={sourceFilter}
+                                onChange={setSourceFilter}
+                                style={{ width: 135 }}
+                                options={[
+                                    { value: "CALENDAR", label: "Kalender / Manual" },
+                                    { value: "SWAP", label: "Swap OFF" },
+                                    { value: "DEFAULT", label: "Default" },
+                                ]}
                             />
                         </Space>
 

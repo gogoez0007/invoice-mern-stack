@@ -107,6 +107,12 @@ export const leaveApprovalService = {
   },
 
   // 3. Tarik Data Absensi & Data Karyawan
+  getFilterOptions: async (params = {}) => {
+    const client = createClient();
+    const response = await client.get('leaveRequest/filter-options', { params });
+    return response.data;
+  },
+
   exportAttendance: async (params = {}) => {
     const client = createClient();
     const response = await client.get('leaveRequest/export/attendance', { params });

@@ -27,8 +27,9 @@ import dayjs from 'dayjs';
 import { API_BASE_URL } from '@/config/serverApiConfig';
 import storePersist from '@/redux/storePersist';
 import useResponsive from '@/hooks/useResponsive';
+import PageHeaderBanner from '@/components/PageHeaderBanner';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 function includeToken() {
   axios.defaults.baseURL = API_BASE_URL;
@@ -150,13 +151,13 @@ export default function EntitasPage() {
       render: (id) => <Tag color="blue">#{id}</Tag>,
     },
     {
-      title: 'Nama Entitas / Unit Bisnis',
+      title: 'Nama Entitas',
       dataIndex: 'name',
       key: 'name',
       render: (text) => (
         <Space>
-          <ApartmentOutlined style={{ color: '#0284C7' }} />
-          <Text strong style={{ color: '#0F172A', fontSize: 14 }}>{text}</Text>
+          <ApartmentOutlined style={{ color: '#339393' }} />
+          <Text strong style={{ color: '#0f172a', fontSize: 13.5 }}>{text}</Text>
         </Space>
       ),
     },
@@ -209,33 +210,15 @@ export default function EntitasPage() {
   ];
 
   return (
-    <div style={{ padding: 16 }}>
-      {/* Banner Card */}
-      <Card
-        className="shadow-sm"
-        style={{
-          marginBottom: 16,
-          borderRadius: 12,
-          background: 'linear-gradient(135deg, #0284C7 0%, #0D9488 100%)',
-          color: '#ffffff',
-        }}
-        bodyStyle={{ padding: 20 }}
-      >
-        <Space direction="vertical" size={4}>
-          <Space align="center" size={10}>
-            <ApartmentOutlined style={{ fontSize: 24, color: '#fff' }} />
-            <Title level={3} style={{ margin: 0, color: '#fff' }}>
-              Master Entitas (Cabang / Unit Bisnis)
-            </Title>
-          </Space>
-          <Text style={{ color: 'rgba(255,255,255,0.85)', fontSize: 13 }}>
-            Kelola daftar unit kerja, cabang operasional, dan entitas bisnis Delta Marine Group
-          </Text>
-        </Space>
-      </Card>
+    <div style={{ padding: isMobile ? 12 : 20 }}>
+      <PageHeaderBanner
+        icon={<ApartmentOutlined />}
+        title="Master Entitas"
+        tooltip="Pembebanan gaji dan data HR karyawan"
+      />
 
       {/* Main Table Card */}
-      <Card className="shadow-sm" style={{ borderRadius: 12 }}>
+      <Card>
         <Space wrap style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16 }}>
           <Space wrap size={10}>
             <Input.Search
@@ -250,12 +233,7 @@ export default function EntitasPage() {
               Refresh
             </Button>
           </Space>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            style={{ background: '#0284C7', borderColor: '#0284C7' }}
-            onClick={handleOpenCreate}
-          >
+          <Button type="primary" icon={<PlusOutlined />} onClick={handleOpenCreate}>
             Tambah Entitas
           </Button>
         </Space>
@@ -279,7 +257,7 @@ export default function EntitasPage() {
       <Modal
         title={
           <Space>
-            <ApartmentOutlined style={{ color: '#0284C7' }} />
+            <ApartmentOutlined style={{ color: '#339393' }} />
             <span>{editingItem ? 'Edit Data Entitas' : 'Tambah Entitas Baru'}</span>
           </Space>
         }
@@ -294,7 +272,7 @@ export default function EntitasPage() {
         <Form form={form} layout="vertical" onFinish={handleSubmit} style={{ marginTop: 12 }}>
           <Form.Item
             name="name"
-            label="Nama Entitas / Unit Bisnis"
+            label="Nama Entitas"
             rules={[{ required: true, message: 'Nama entitas wajib diisi!' }]}
           >
             <Input placeholder="Contoh: DM, CBAN, DMI, NUSEA, RDM..." />

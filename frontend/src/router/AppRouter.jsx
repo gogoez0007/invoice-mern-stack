@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { Navigate, useLocation, useRoutes } from 'react-router-dom';
+import { ConfigProvider } from 'antd';
 import { useAppContext } from '@/context/appContext';
 import useRoleAccess from '@/hooks/useRoleAccess';
 import NoRoleAccess from '@/components/AccessDenied/NoRoleAccess';
@@ -54,14 +55,59 @@ export default function AppRouter() {
 
   const element = useRoutes(routesList);
 
+  const isRecruitmentRoute =
+    location.pathname === '/recruitment' || location.pathname.startsWith('/recruitment/');
+
+  useLayoutEffect(() => {
+    document.body.classList.toggle('dm-ui-clean-body', !isRecruitmentRoute);
+    return () => {
+      document.body.classList.remove('dm-ui-clean-body');
+    };
+  }, [isRecruitmentRoute]);
+
+  const wrapCleanTheme = (node) => {
+    if (isRecruitmentRoute) return node;
+    return (
+      <ConfigProvider
+        theme={{
+          token: {
+            colorPrimary: '#339393',
+            colorPrimaryHover: '#287878',
+            colorPrimaryActive: '#1f5f5f',
+            colorLink: '#287878',
+            colorLinkHover: '#339393',
+            borderRadius: 6,
+            borderRadiusLG: 10,
+            borderRadiusSM: 4,
+            colorBorder: '#e2e8f0',
+            colorText: '#1e293b',
+            colorTextSecondary: '#64748b',
+            colorBgLayout: '#f8fafc',
+            fontSize: 13.5,
+          },
+          components: {
+            Card: { borderRadiusLG: 10, headerFontSize: 15 },
+            Button: { borderRadius: 6, fontWeight: 500 },
+            Input: { borderRadius: 6 },
+            Select: { borderRadius: 6 },
+            Table: { headerBg: '#f8fafc', headerColor: '#334155' },
+            Modal: { borderRadiusLG: 10 },
+          },
+        }}
+      >
+        <div className="dm-ui-clean">{node}</div>
+      </ConfigProvider>
+    );
+  };
+
   // 1. Public authenticated routes (e.g. /logout, /profile, /about, /login)
   if (['/logout', '/profile', '/about', '/login'].includes(location.pathname)) {
-    return element;
+    return wrapCleanTheme(element);
   }
 
   // 2. Super Admin bypass (unrestricted access)
   if (isSuperAdmin) {
-    return element;
+    return wrapCleanTheme(element);
   }
 
   // If loading permissions for authenticated user or waiting for fresh verification on unverified route
@@ -72,7 +118,7 @@ export default function AppRouter() {
   // 3. User with NO assigned role group:
   // Strictly block all operational and configuration modules
   if (hasNoRole) {
-    return <NoRoleAccess username={currentAdmin?.username} />;
+    return wrapCleanTheme(<NoRoleAccess username={currentAdmin?.username} />);
   }
 
   // 4. Root path handling:
@@ -87,7 +133,7 @@ export default function AppRouter() {
   // 5. Check if user's role has permission for this specific path
   const isAllowed = isRouteAllowed(location.pathname);
   if (!isAllowed) {
-    return (
+    return wrapCleanTheme(
       <ForbiddenAccess
         roleName={roleGroup?.name || 'User'}
         path={location.pathname}
@@ -96,5 +142,5 @@ export default function AppRouter() {
     );
   }
 
-  return element;
+  return wrapCleanTheme(element);
 }

@@ -1,0 +1,227 @@
+/* Scoped Delmar Backoffice UI Design System — NON-RECRUITMENT routes ONLY.
+ * Activated strictly via `body.dm-ui-clean-body` toggled by AppRouter.jsx
+ * when pathname does NOT start with `/recruitment`.
+ * Recruitment routes remain 100% untouched.
+ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+  --dm-primary: #339393;
+  --dm-primary-hover: #287878;
+  --dm-primary-active: #1f5f5f;
+  --dm-primary-soft: #e6f4f4;
+  --dm-bg: #f8fafc;
+  --dm-surface: #ffffff;
+  --dm-border: #e2e8f0;
+  --dm-text-title: #0f172a;
+  --dm-text-body: #1e293b;
+  --dm-text-label: #334155;
+  --dm-text-muted: #64748b;
+  --dm-radius-sm: 6px;
+  --dm-radius-lg: 10px;
+}
+
+/* Override rest.css `* { font-family: 'Nunito' !important; font-weight: 700; }`
+ * ONLY inside non-Recruitment routes and their Ant Design portals.
+ */
+body.dm-ui-clean-body .dm-ui-clean,
+body.dm-ui-clean-body .dm-ui-clean *:not(.anticon):not([class*='anticon']),
+body.dm-ui-clean-body .ant-modal,
+body.dm-ui-clean-body .ant-modal *:not(.anticon):not([class*='anticon']),
+body.dm-ui-clean-body .ant-drawer,
+body.dm-ui-clean-body .ant-drawer *:not(.anticon):not([class*='anticon']),
+body.dm-ui-clean-body .ant-select-dropdown,
+body.dm-ui-clean-body .ant-select-dropdown *:not(.anticon):not([class*='anticon']),
+body.dm-ui-clean-body .ant-popover,
+body.dm-ui-clean-body .ant-popover *:not(.anticon):not([class*='anticon']),
+body.dm-ui-clean-body .ant-tooltip,
+body.dm-ui-clean-body .ant-tooltip *:not(.anticon):not([class*='anticon']),
+body.dm-ui-clean-body .ant-dropdown,
+body.dm-ui-clean-body .ant-dropdown *:not(.anticon):not([class*='anticon']),
+body.dm-ui-clean-body .ant-picker-dropdown,
+body.dm-ui-clean-body .ant-picker-dropdown *:not(.anticon):not([class*='anticon']),
+body.dm-ui-clean-body .ant-message,
+body.dm-ui-clean-body .ant-message *:not(.anticon):not([class*='anticon']) {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  font-weight: 400;
+}
+
+/* Typography hierarchy (6 consistent scales) */
+body.dm-ui-clean-body .dm-ui-clean h1,
+body.dm-ui-clean-body .dm-ui-clean h2,
+body.dm-ui-clean-body .dm-ui-clean h3,
+body.dm-ui-clean-body .dm-ui-clean h4,
+body.dm-ui-clean-body .dm-ui-clean .ant-typography h1,
+body.dm-ui-clean-body .dm-ui-clean .ant-typography h2,
+body.dm-ui-clean-body .dm-ui-clean .ant-typography h3,
+body.dm-ui-clean-body .dm-ui-clean .ant-typography h4 {
+  font-weight: 600 !important;
+  color: var(--dm-text-title);
+}
+
+body.dm-ui-clean-body .dm-ui-clean h5,
+body.dm-ui-clean-body .dm-ui-clean .ant-card-head-title,
+body.dm-ui-clean-body .dm-ui-clean .ant-modal-title,
+body.dm-ui-clean-body .ant-modal .ant-modal-title,
+body.dm-ui-clean-body .ant-drawer .ant-drawer-title {
+  font-size: 15px;
+  font-weight: 600 !important;
+  color: var(--dm-text-title);
+}
+
+body.dm-ui-clean-body .dm-ui-clean strong,
+body.dm-ui-clean-body .dm-ui-clean b,
+body.dm-ui-clean-body .ant-modal strong,
+body.dm-ui-clean-body .ant-modal b,
+body.dm-ui-clean-body .ant-drawer strong,
+body.dm-ui-clean-body .ant-drawer b {
+  font-weight: 600;
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-form-item-label > label,
+body.dm-ui-clean-body .ant-modal .ant-form-item-label > label,
+body.dm-ui-clean-body .ant-drawer .ant-form-item-label > label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dm-text-label);
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-table-thead > tr > th,
+body.dm-ui-clean-body .ant-modal .ant-table-thead > tr > th {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dm-text-label);
+  background: #f8fafc;
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-table-tbody > tr > td,
+body.dm-ui-clean-body .ant-modal .ant-table-tbody > tr > td {
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--dm-text-body);
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-btn,
+body.dm-ui-clean-body .ant-modal .ant-btn,
+body.dm-ui-clean-body .ant-drawer .ant-btn {
+  font-size: 13.5px;
+  font-weight: 500;
+  border-radius: var(--dm-radius-sm);
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-btn-sm,
+body.dm-ui-clean-body .ant-modal .ant-btn-sm {
+  font-size: 12.5px;
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-tag,
+body.dm-ui-clean-body .ant-modal .ant-tag {
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 4px;
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-tabs-tab,
+body.dm-ui-clean-body .ant-modal .ant-tabs-tab {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-tabs-tab-active .ant-tabs-tab-btn,
+body.dm-ui-clean-body .ant-modal .ant-tabs-tab-active .ant-tabs-tab-btn {
+  font-weight: 600;
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-statistic-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dm-text-muted);
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-statistic-content {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--dm-text-title);
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-statistic-content-value,
+body.dm-ui-clean-body .dm-ui-clean .ant-statistic-content-value-int,
+body.dm-ui-clean-body .dm-ui-clean .ant-statistic-content-value-decimal {
+  font-weight: 700;
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-form-item-extra,
+body.dm-ui-clean-body .ant-modal .ant-form-item-extra {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dm-text-muted);
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-card,
+body.dm-ui-clean-body .ant-modal .ant-card {
+  border-radius: var(--dm-radius-lg);
+  border-color: var(--dm-border);
+}
+
+body.dm-ui-clean-body .dm-ui-clean .ant-input,
+body.dm-ui-clean-body .dm-ui-clean .ant-input-affix-wrapper,
+body.dm-ui-clean-body .dm-ui-clean .ant-input-number,
+body.dm-ui-clean-body .dm-ui-clean .ant-picker,
+body.dm-ui-clean-body .dm-ui-clean .ant-select-selector,
+body.dm-ui-clean-body .ant-modal .ant-input,
+body.dm-ui-clean-body .ant-modal .ant-input-affix-wrapper,
+body.dm-ui-clean-body .ant-modal .ant-input-number,
+body.dm-ui-clean-body .ant-modal .ant-picker,
+body.dm-ui-clean-body .ant-modal .ant-select-selector {
+  border-radius: var(--dm-radius-sm);
+}
+
+/* Reusable PageHeaderBanner component styles */
+.dm-page-header {
+  background: var(--dm-surface);
+  border: 1px solid var(--dm-border);
+  border-left: 4px solid var(--dm-primary);
+  border-radius: var(--dm-radius-lg);
+  padding: 14px 20px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dm-page-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.dm-page-header-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--dm-primary-soft);
+  color: var(--dm-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.dm-page-header-title {
+  margin: 0 !important;
+  font-size: 20px !important;
+  font-weight: 600 !important;
+  line-height: 1.3 !important;
+  color: var(--dm-text-title) !important;
+}
+
+.dm-page-header-extra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

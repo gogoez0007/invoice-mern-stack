@@ -12,8 +12,9 @@ import axios from "axios";
 import dayjs from "dayjs";
 import { API_BASE_URL } from "@/config/serverApiConfig";
 import storePersist from "@/redux/storePersist";
+import PageHeaderBanner from "@/components/PageHeaderBanner";
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 function includeToken() {
     axios.defaults.baseURL = API_BASE_URL;
@@ -81,6 +82,8 @@ export default function UserOnboarding() {
     const [shiftOpts, setShiftOpts] = useState([]);
     const [lokasiOpts, setLokasiOpts] = useState([]);
     const [entitasOpts, setEntitasOpts] = useState([]);
+    const [workUnitOpts, setWorkUnitOpts] = useState([]);
+    const [defaultWorkUnitId, setDefaultWorkUnitId] = useState(null);
 
     // forms
     const [generalForm] = Form.useForm();
@@ -180,10 +183,11 @@ export default function UserOnboarding() {
         (async () => {
             try {
                 includeToken();
-                const [s, l, e] = await Promise.allSettled([
+                const [s, l, e, wu] = await Promise.allSettled([
                     axios.get("shifts/list"),
                     axios.get("lokasi/list"),
                     axios.get("entitas"),
+                    axios.get("work-units"),
                 ]);
 
                 if (s.status === "fulfilled") {
@@ -217,6 +221,24 @@ export default function UserOnboarding() {
                     const arr = (e.value.data?.result || e.value.data || []).map(r => ({ value: r.id, label: r.name || r.nama || `Entitas #${r.id}` }));
                     setEntitasOpts(arr);
                 }
+                if (wu.status === "fulfilled") {
+                    const rawList = wu.value.data?.result || wu.value.data || [];
+                    const list = Array.isArray(rawList) ? rawList : [];
+                    const opts = list.map(r => ({
+                        value: r.id,
+                        label: r.name,
+                        code: r.code,
+                        unit_type: r.unit_type,
+                    }));
+                    setWorkUnitOpts(opts);
+                    const defWu = list.find(r => r.code === 'WU_OTHER') || list.find(r => r.unit_type === 'OTHER');
+                    if (defWu) {
+                        setDefaultWorkUnitId(defWu.id);
+                        if (!userId) {
+                            generalForm.setFieldsValue({ work_unit_id: defWu.id });
+                        }
+                    }
+                }
             } catch { }
         })();
     }, []);
@@ -236,6 +258,7 @@ export default function UserOnboarding() {
                 shift_id: u?.shift_id || u?.shift || null,
                 location_id: u?.location_id || u?.lokasi || null,
                 entitas_id: u?.entitas_id || u?.entitas || null,
+                work_unit_id: u?.work_unit_id || defaultWorkUnitId || null,
             });
         } catch {
             generalForm.resetFields();
@@ -305,7 +328,10 @@ export default function UserOnboarding() {
         setUserId(null);
         setActiveTab("general");
         generalForm.resetFields();
-        message.info("Isi & simpan Informasi Umum terlebih dulu.");
+        if (defaultWorkUnitId) {
+            generalForm.setFieldsValue({ work_unit_id: defaultWorkUnitId });
+        }
+        message.info("Isi & simpan Informasi Umum terlebih dulu (Work Unit default: Other).");
     };
 
     const saveGeneral = async (vals) => {
@@ -322,6 +348,7 @@ export default function UserOnboarding() {
                 location_id: vals.location_id || null,
                 entitas: vals.entitas_id || null,
                 entitas_id: vals.entitas_id || null,
+                work_unit_id: vals.work_unit_id || defaultWorkUnitId || null,
             };
 
             if (userId) {
@@ -706,18 +733,12 @@ export default function UserOnboarding() {
 
     return (
         <>
-            {/* Header */}
-            <Card
-                style={{ marginBottom: 16, borderRadius: 16, background: "linear-gradient(135deg, #3b82f6 0%, #10b981 50%, #f97316 100%)", color: "#fff" }}
-                bodyStyle={{ padding: 18 }}
-            >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <IdcardOutlined style={{ fontSize: 20 }} />
-                        <Title level={4} style={{ margin: 0, color: "#fff" }}>User Onboarding — Data HR</Title>
-                    </div>
+            <PageHeaderBanner
+                icon={<IdcardOutlined />}
+                title="Onboard Karyawan"
+                extra={
                     <Button
-                        ghost icon={<ReloadOutlined />}
+                        icon={<ReloadOutlined />}
                         onClick={() => {
                             setUserId(null);
                             setEmpOptions([]); setSearchText(""); setHasMore(false); pageRef.current = 0; totalRef.current = 0;
@@ -725,16 +746,16 @@ export default function UserOnboarding() {
                             setEcRows([]); setDepRows([]); setEduRows([]); setJaRows([]); setExpRows([]);
                             setGenerated(null); setCredNik("");
                             setAddingNew(false); setActiveTab("general"); generalForm.resetFields();
+                            if (defaultWorkUnitId) generalForm.setFieldsValue({ work_unit_id: defaultWorkUnitId });
                         }}
-                        style={{ borderColor: "#fff", color: "#fff" }}
                     >
                         Reset
                     </Button>
-                </div>
-            </Card>
+                }
+            />
 
             {/* Selector */}
-            <Card style={{ borderRadius: 14, marginBottom: 12 }}>
+            <Card style={{ marginBottom: 16 }}>
                 <div style={{ width: "100%" }}>
                     <Text strong><UserOutlined /> Pilih Karyawan</Text>
                     <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -751,7 +772,7 @@ export default function UserOnboarding() {
                             options={empOptions}
                             loading={empLoading}
                         />
-                        <Tooltip title="Tambah karyawan baru (simpan dulu sebelum lanjut)">
+                        <Tooltip title="Tambah karyawan baru">
                             <Button type="primary" icon={<UserAddOutlined />} onClick={startAddEmployee}>
                                 Tambah Karyawan
                             </Button>
@@ -762,7 +783,7 @@ export default function UserOnboarding() {
             </Card>
 
             {/* Tabs */}
-            <Card style={{ borderRadius: 14 }}>
+            <Card>
                 <Tabs
                     activeKey={activeTab}
                     onChange={(k) => {
@@ -805,12 +826,41 @@ export default function UserOnboarding() {
 
 
                                         </Col>
-                                        <Col xs={24} md={8}><Form.Item name="location_id" label="Lokasi"><Select allowClear options={lokasiOpts} /></Form.Item></Col>
-                                        <Col xs={24} md={8}><Form.Item name="entitas_id" label="Entitas"><Select allowClear options={entitasOpts} /></Form.Item></Col>
+                                        <Col xs={24} md={8}><Form.Item name="location_id" label="Lokasi" tooltip="Titik geofence absensi"><Select allowClear options={lokasiOpts} /></Form.Item></Col>
+                                        <Col xs={24} md={8}>
+                                            <Form.Item
+                                                name="entitas_id"
+                                                label="Entitas"
+                                                tooltip="PT / entitas HR tempat pembebanan biaya gaji karyawan"
+                                            >
+                                                <Select
+                                                    allowClear
+                                                    showSearch
+                                                    optionFilterProp="label"
+                                                    placeholder="Pilih Entitas"
+                                                    options={entitasOpts}
+                                                />
+                                            </Form.Item>
+                                        </Col>
+                                        <Col xs={24} md={8}>
+                                            <Form.Item
+                                                name="work_unit_id"
+                                                label="Work Unit"
+                                                initialValue={defaultWorkUnitId || undefined}
+                                                tooltip="Menentukan role/atasan yang dapat mengakses karyawan ini. Default: Other"
+                                            >
+                                                <Select
+                                                    showSearch
+                                                    optionFilterProp="label"
+                                                    placeholder="Pilih Work Unit"
+                                                    options={workUnitOpts}
+                                                />
+                                            </Form.Item>
+                                        </Col>
                                     </Row>
                                     <Space>
                                         <Button type="primary" icon={<SaveOutlined />} htmlType="submit">
-                                            {userId ? "Update Informasi" : "Simpan (Buat Karyawan)"}
+                                            {userId ? "Update Informasi" : "Simpan Karyawan"}
                                         </Button>
                                         {/* {userId ? <Tag color="geekblue">ID: {userId}</Tag> : (mustSaveFirst ? <Tag color="orange">Simpan dulu untuk buka tab lain</Tag> : null)} */}
                                     </Space>
@@ -858,7 +908,7 @@ export default function UserOnboarding() {
                                         {/* <Col xs={24} md={8}><Form.Item name="job_level" label="Level"><Input /></Form.Item></Col> */}
                                         {/* <Col xs={24} md={8}><Form.Item name="grade" label="Grade"><Input /></Form.Item></Col>
                                         <Col xs={24} md={8}><Form.Item name="cost_center" label="Cost Center"><Input /></Form.Item></Col> */}
-                                        <Col xs={24} md={8}><Form.Item name="contract_end_date" label="Akhir Kontrak (PKWT)"><DatePicker style={{ width: "100%" }} format="YYYY-MM-DD" /></Form.Item></Col>
+                                        <Col xs={24} md={8}><Form.Item name="contract_end_date" label="Akhir Kontrak" tooltip="Khusus PKWT"><DatePicker style={{ width: "100%" }} format="YYYY-MM-DD" /></Form.Item></Col>
                                     </Row>
                                     <Button type="primary" icon={<SaveOutlined />} htmlType="submit" disabled={!userId}>Simpan Employment</Button>
                                 </Form>
@@ -981,7 +1031,7 @@ export default function UserOnboarding() {
                 <Form form={depForm} layout="vertical" preserve={false}>
                     <Form.Item name="name" label="Nama" rules={[{ required: true }]}><Input /></Form.Item>
                     <Form.Item name="relationship" label="Hubungan" rules={[{ required: true }]}><Select options={ENUM_DEP_REL} /></Form.Item>
-                    <Form.Item name="nik_ktp" label="NIK (opsional)" rules={[{ pattern: /^\d{16}$/, message: "Harus 16 digit angka", warningOnly: true }]}><Input maxLength={16} /></Form.Item>
+                    <Form.Item name="nik_ktp" label="NIK" rules={[{ pattern: /^\d{16}$/, message: "Harus 16 digit angka", warningOnly: true }]}><Input maxLength={16} /></Form.Item>
                     <Form.Item name="date_of_birth" label="Tanggal Lahir"><DatePicker style={{ width: "100%" }} format="YYYY-MM-DD" /></Form.Item>
                     <Form.Item name="tax_dependent" label="Masuk PTKP" valuePropName="checked"><Checkbox>PTKP</Checkbox></Form.Item>
                     <Form.Item name="bpjs_dependent" label="Didaftarkan BPJS" valuePropName="checked"><Checkbox>BPJS</Checkbox></Form.Item>
@@ -1052,7 +1102,7 @@ export default function UserOnboarding() {
                 <Form form={jaForm} layout="vertical" preserve={false}>
                     <Row gutter={12}>
                         <Col span={12}><Form.Item name="effective_start" label="Mulai" rules={[{ required: true }]}><DatePicker style={{ width: "100%" }} format="YYYY-MM-DD" /></Form.Item></Col>
-                        <Col span={12}><Form.Item name="effective_end" label="Selesai (opsional)"><DatePicker style={{ width: "100%" }} format="YYYY-MM-DD" /></Form.Item></Col>
+                        <Col span={12}><Form.Item name="effective_end" label="Selesai"><DatePicker style={{ width: "100%" }} format="YYYY-MM-DD" /></Form.Item></Col>
                     </Row>
                     <Form.Item name="change_reason" label="Alasan Perubahan" initialValue="Hire" rules={[{ required: true }]}><Select options={ENUM_REASON} /></Form.Item>
                     <Row gutter={12}>

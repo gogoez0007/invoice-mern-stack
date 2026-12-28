@@ -38,6 +38,7 @@ const ROUTE_PERMISSIONS = [
   { prefix: '/leave-email-config', codes: ['leave_email_config', 'manageHR'], defaultPath: '/leave-email-config' },
   { prefix: '/perusahaan', codes: ['perusahaan', 'manageHR', 'pengaturan'], defaultPath: '/perusahaan' },
   { prefix: '/entitas', codes: ['entitas', 'manageHR', 'pengaturan'], defaultPath: '/entitas' },
+  { prefix: '/work-units', codes: ['work_units', 'pengaturan'], defaultPath: '/work-units' },
   { prefix: '/tarik-absen', codes: ['tarik_absen', 'manageHR'], defaultPath: '/tarik-absen' },
   { prefix: '/recruitment/jobs', codes: ['recruitment_jobs', 'recruitment'], defaultPath: '/recruitment/jobs' },
   { prefix: '/recruitment/applicants', codes: ['recruitment_applicants', 'recruitment'], defaultPath: '/recruitment/applicants' },
@@ -132,7 +133,7 @@ export default function useRoleAccess() {
               ...(authState.current || currentAdmin),
               allowed_menu_codes: codes,
               role_group: rg,
-              entity_scope: data.result.entity_scope || null,
+              work_unit_scope: data.result.work_unit_scope || null,
             };
             authState.current = updatedCurrent;
             window.localStorage.setItem('auth', JSON.stringify(authState));

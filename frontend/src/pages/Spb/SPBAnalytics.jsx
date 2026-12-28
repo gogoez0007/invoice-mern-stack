@@ -1,7 +1,7 @@
 // src/modules/spb/SPBAnalytics.jsx
 import React, { useMemo, useState } from 'react';
 import {
-    Card, Row, Col, DatePicker, Input, Button, Table, Space, Typography,
+    Card, Row, Col, DatePicker, Input, Select, Button, Table, Space, Typography,
     message, Tabs, Tag, Empty, Descriptions, Divider
 } from 'antd';
 import {
@@ -12,9 +12,9 @@ import dayjs from 'dayjs';
 import * as XLSX from 'xlsx';
 import { useNavigate } from 'react-router-dom';
 import { fetchSpbAnalytics } from '@/request/tradeClient';
+import PageHeaderBanner from '@/components/PageHeaderBanner';
 
 const { RangePicker } = DatePicker;
-const { Title } = Typography;
 
 const nf = new Intl.NumberFormat('id-ID');
 const fmtInt = (v) => nf.format(Number(v || 0));
@@ -22,6 +22,8 @@ const fmtInt = (v) => nf.format(Number(v || 0));
 export default function SPBAnalytics() {
     const navigate = useNavigate();
     const [filters, setFilters] = useState({ nama_pabrik: '', range: [] });
+    const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'over' | 'short' | 'exact'
+    const [perusahaanFilter, setPerusahaanFilter] = useState(undefined);
     const [loading, setLoading] = useState(false);
     const [summaryRows, setSummaryRows] = useState([]);        // Summary Kontrak (qty-only)
     const [detailBySpb, setDetailBySpb] = useState({});        // { no_spb: [{ tanggal, items:[], subtotal:{} }, ...] }
@@ -41,7 +43,7 @@ export default function SPBAnalytics() {
             render: (v) => fmtInt(v)
         },
         {
-            title: 'Qty Realisasi (filter)',
+            title: 'Qty Realisasi',
             dataIndex: 'realized_qty',
             align: 'right',
             render: (v) => fmtInt(v)
@@ -130,9 +132,27 @@ export default function SPBAnalytics() {
 
     const handleReset = () => {
         setFilters({ nama_pabrik: '', range: [] });
+        setStatusFilter('all');
+        setPerusahaanFilter(undefined);
         setSummaryRows([]);
         setDetailBySpb({});
     };
+
+    const perusahaanOptions = useMemo(() => {
+        const s = new Set(summaryRows.map((r) => r.perusahaan).filter(Boolean));
+        return Array.from(s).sort().map((p) => ({ label: p, value: p }));
+    }, [summaryRows]);
+
+    const filteredSummaryRows = useMemo(() => {
+        return summaryRows.filter((r) => {
+            if (perusahaanFilter && r.perusahaan !== perusahaanFilter) return false;
+            const n = Number(r.over_short_qty || 0);
+            if (statusFilter === 'over' && !(n > 0)) return false;
+            if (statusFilter === 'short' && !(n < 0)) return false;
+            if (statusFilter === 'exact' && n !== 0) return false;
+            return true;
+        });
+    }, [summaryRows, perusahaanFilter, statusFilter]);
 
     // ===== Export Excel (Summary + Sheet per SPB, grouped per tanggal) =====
     const exportExcel = () => {
@@ -260,30 +280,25 @@ export default function SPBAnalytics() {
 
     return (
         <>
-            {/* Header / Filter */}
-            <Card
-                style={{ marginBottom: 16, borderTop: '4px solid #1677ff' }}
-                title={
-                    <Space wrap>
-                        <BarChartOutlined style={{ color: '#1677ff' }} />
-                        <Title level={4} style={{ margin: 0, color: '#1677ff' }}>
-                            Analitik Kontrak (SPB) vs Realisasi
-                        </Title>
-                    </Space>
-                }
+            <PageHeaderBanner
+                icon={<BarChartOutlined />}
+                title="Analitik Kontrak vs Realisasi"
                 extra={
                     <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)}>
                         Kembali
                     </Button>
                 }
-            >
+            />
+
+            {/* Filter */}
+            <Card style={{ marginBottom: 16 }}>
                 <Row gutter={[12, 12]} align="middle">
                     <Col xs={24} md={8}>
-                        <div style={{ fontSize: 12, color: '#666', marginBottom: 4 }}>
+                        <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>
                             <FileTextOutlined /> Nama Pabrik
                         </div>
                         <Input
-                            placeholder="Filter pabrik (opsional)"
+                            placeholder="Filter pabrik"
                             value={filters.nama_pabrik}
                             onChange={(e) => setFilters({ ...filters, nama_pabrik: e.target.value })}
                             allowClear
@@ -291,14 +306,46 @@ export default function SPBAnalytics() {
                     </Col>
 
                     <Col xs={24} md={10}>
-                        <div style={{ fontSize: 12, color: '#666', marginBottom: 4 }}>
-                            <CalendarOutlined /> Tanggal Bongkar (Range)
+                        <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>
+                            <CalendarOutlined /> Tanggal Bongkar
                         </div>
                         <RangePicker
                             style={{ width: '100%' }}
                             value={filters.range}
                             onChange={(v) => setFilters({ ...filters, range: v || [] })}
                             allowClear
+                        />
+                    </Col>
+
+                    <Col xs={24} md={4}>
+                        <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>
+                            Perusahaan
+                        </div>
+                        <Select
+                            allowClear
+                            showSearch
+                            placeholder="Semua"
+                            value={perusahaanFilter}
+                            onChange={setPerusahaanFilter}
+                            options={perusahaanOptions}
+                            style={{ width: '100%' }}
+                        />
+                    </Col>
+
+                    <Col xs={24} md={4}>
+                        <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>
+                            Status Kontrak
+                        </div>
+                        <Select
+                            value={statusFilter}
+                            onChange={setStatusFilter}
+                            style={{ width: '100%' }}
+                            options={[
+                                { value: 'all', label: 'Semua' },
+                                { value: 'over', label: 'Over' },
+                                { value: 'short', label: 'Short' },
+                                { value: 'exact', label: 'Sesuai (0)' },
+                            ]}
                         />
                     </Col>
 
@@ -321,12 +368,12 @@ export default function SPBAnalytics() {
 
             {/* Summary */}
             <Card
-                style={{ borderTop: '3px solid #13c2c2', marginBottom: 16 }}
-                title={<span style={{ color: '#13c2c2', fontWeight: 600 }}>Summary Semua Kontrak</span>}
+                style={{ borderTop: '3px solid #339393', marginBottom: 16 }}
+                title={<span style={{ color: '#0f172a', fontWeight: 600 }}>Summary Semua Kontrak</span>}
             >
                 <Table
                     rowKey={(r) => `${r.spb_id}`}
-                    dataSource={summaryRows}
+                    dataSource={filteredSummaryRows}
                     loading={loading}
                     pagination={{ pageSize: 20 }}
                     columns={summaryCols}
@@ -334,10 +381,10 @@ export default function SPBAnalytics() {
                 />
             </Card>
 
-            {/* Detail Per Nomor SPB (Tabs) */}
+            {/* Detail Per Nomor SPB */}
             <Card
-                style={{ borderTop: '3px solid #722ed1' }}
-                title={<span style={{ color: '#722ed1', fontWeight: 600 }}>Detail Kontrak vs Bongkar (Per Nomor SPB)</span>}
+                style={{ borderTop: '3px solid #339393' }}
+                title={<span style={{ color: '#0f172a', fontWeight: 600 }}>Detail Kontrak vs Bongkar</span>}
             >
                 {Object.keys(detailBySpb || {}).length
                     ? spbTabs

@@ -77,6 +77,7 @@ const RoleAccess = lazy(() => import('@/pages/RoleAccess'));
 const LeaveRequests = lazy(() => import('@/pages/LeaveRequests'));
 const Perusahaan = lazy(() => import('@/pages/Perusahaan'));
 const Entitas = lazy(() => import('@/pages/Entitas'));
+const WorkUnits = lazy(() => import('@/pages/WorkUnits'));
 const LeaveApprovalLines = lazy(() => import('@/pages/LeaveApprovalLines'));
 const LeaveEmailConfig = lazy(() => import('@/pages/LeaveEmailConfig'));
 const TarikAbsen = lazy(() => import('@/pages/TarikAbsen'));
@@ -338,6 +339,10 @@ let routes = {
     {
       path: '/entitas',
       element: <Entitas />,
+    },
+    {
+      path: '/work-units',
+      element: <WorkUnits />,
     },
     {
       path: '/leave-approval-lines',

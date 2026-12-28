@@ -185,7 +185,7 @@ const EmployeeAttendanceCard = memo(function EmployeeAttendanceCard({
       {/* Horizontal Day-by-Day Strip */}
       <div>
         <div style={{ fontSize: 11, color: "#8c8c8c", marginBottom: 6, display: "flex", justifyContent: "space-between" }}>
-          <span>📅 Riwayat Presensi (Geser ke kanan ➜)</span>
+          <span>Riwayat Presensi</span>
           <span>
             {dateList?.length > 0 && `${dateList[0].format("D MMM")} - ${dateList[dateList.length - 1].format("D MMM YYYY")}`}
           </span>
@@ -373,7 +373,7 @@ export default function AttendanceTable() {
 
   // Presets range date filter
   const RANGE_PRESETS = [
-    { label: "Bulan Ini (s/d Hari Ini)", value: [dayjs().startOf("month"), dayjs()] },
+    { label: "Bulan Ini", value: [dayjs().startOf("month"), dayjs()] },
     { label: "Bulan Penuh Ini", value: [dayjs().startOf("month"), dayjs().endOf("month")] },
     { label: "7 Hari Terakhir", value: [dayjs().subtract(6, "day"), dayjs()] },
     { label: "14 Hari Terakhir", value: [dayjs().subtract(13, "day"), dayjs()] },
@@ -407,11 +407,12 @@ export default function AttendanceTable() {
 
   // ====== SCALE 1.2x untuk cell absensi ======
   const SCALE = 1.2;
-  const DAY_CELL_WIDTH = Math.round(54 * SCALE);
+  const DAY_CELL_WIDTH = Math.round(58 * SCALE);
   const DAY_HEADER_PAD = Math.round(6 * SCALE);
   const DAY_CELL_PAD_Y = Math.round(8 * SCALE);
-  const DAY_HEADER_FSIZE_DOW = Math.round(12 * SCALE);
-  const DAY_HEADER_FSIZE_DATE = Math.round(13 * SCALE);
+  const DAY_HEADER_FSIZE_DOW = 11;
+  const DAY_HEADER_FSIZE_DATE = 13;
+  const SHORT_DOW_ID = ["MIN", "SEN", "SEL", "RAB", "KAM", "JUM", "SAB"];
 
   // --- helpers untuk leave/holiday ---
   const getBracketCodes = (val) => {
@@ -433,7 +434,10 @@ export default function AttendanceTable() {
   // filter state
   const [nameFilter, setNameFilter] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const [workUnitFilter, setWorkUnitFilter] = useState([]);
   const [entitasFilter, setEntitasFilter] = useState([]);
+  const [departmentFilter, setDepartmentFilter] = useState(undefined);
+  const [locationFilter, setLocationFilter] = useState(undefined);
   const [positionFilter, setPositionFilter] = useState(undefined);
   const [cardPage, setCardPage] = useState(1);
   const CARD_PAGE_SIZE = 10;
@@ -516,7 +520,9 @@ export default function AttendanceTable() {
             id: empId,
             name: item.name,
             department: item.department || emp?.department || "-",
-            entitas: item.entitas || emp?.entitas || "-",
+            work_unit: item.work_unit || emp?.work_unit_name || "-",
+            entitas: item.entitas || emp?.nama_entitas || emp?.entitas || "-",
+            lokasi: item.lokasi || emp?.lokasi || "-",
             position: item.position || emp?.position || "-",
             is_active: isActive,
             ...attendanceDays,
@@ -533,7 +539,9 @@ export default function AttendanceTable() {
             id: e.id,
             name: e.name,
             department: e.department || "-",
-            entitas: e.entitas || "-",
+            work_unit: e.work_unit_name || "-",
+            entitas: e.nama_entitas || e.entitas || "-",
+            lokasi: e.lokasi || "-",
             position: e.position || "-",
             is_active: 0,
           });
@@ -556,7 +564,10 @@ export default function AttendanceTable() {
     // reset filter saat ganti rentang tanggal
     setSearchInput("");
     setNameFilter("");
+    setWorkUnitFilter([]);
     setEntitasFilter([]);
+    setDepartmentFilter(undefined);
+    setLocationFilter(undefined);
     setPositionFilter(undefined);
     setCardPage(1);
   }, [dateRange]);
@@ -612,8 +623,23 @@ export default function AttendanceTable() {
   }, [rawData]);
 
   // opsi dropdown filter dari keseluruhan data
+  const workUnitOptions = useMemo(() => {
+    const set = new Set(rawData.map((d) => d.work_unit).filter((v) => v && v !== "-"));
+    return Array.from(set).sort().map((v) => ({ label: v, value: v }));
+  }, [rawData]);
+
   const entitasOptions = useMemo(() => {
-    const set = new Set(rawData.map((d) => d.entitas).filter(Boolean));
+    const set = new Set(rawData.map((d) => d.entitas).filter((v) => v && v !== "-"));
+    return Array.from(set).sort().map((v) => ({ label: v, value: v }));
+  }, [rawData]);
+
+  const departmentOptions = useMemo(() => {
+    const set = new Set(rawData.map((d) => d.department).filter((v) => v && v !== "-"));
+    return Array.from(set).sort().map((v) => ({ label: v, value: v }));
+  }, [rawData]);
+
+  const locationOptions = useMemo(() => {
+    const set = new Set(rawData.map((d) => d.lokasi).filter((v) => v && v !== "-"));
     return Array.from(set).sort().map((v) => ({ label: v, value: v }));
   }, [rawData]);
 
@@ -622,32 +648,39 @@ export default function AttendanceTable() {
     return Array.from(set).sort().map((v) => ({ label: v, value: v }));
   }, [rawData]);
 
+  const matchCommonFilters = (row) => {
+    const byName = !nameFilter || (row.name || "").toString().toLowerCase().includes(nameFilter.toLowerCase());
+    const byWorkUnit = !workUnitFilter?.length || workUnitFilter.includes(row.work_unit);
+    const byEntitas = !entitasFilter?.length || entitasFilter.includes(row.entitas);
+    const byDept = !departmentFilter || row.department === departmentFilter;
+    const byLoc = !locationFilter || row.lokasi === locationFilter;
+    const byPosition = !positionFilter || row.position === positionFilter;
+    return byName && byWorkUnit && byEntitas && byDept && byLoc && byPosition;
+  };
+
   // Apply filter untuk Tab 1 (Karyawan Aktif)
   const filteredActiveData = useMemo(() => {
-    const byName = (row) =>
-      !nameFilter || (row.name || "").toString().toLowerCase().includes(nameFilter.toLowerCase());
-    const byEntitas = (row) => !entitasFilter?.length || entitasFilter.includes(row.entitas);
-    const byPosition = (row) => !positionFilter || row.position === positionFilter;
     return activeRows
-      .filter((row) => byName(row) && byEntitas(row) && byPosition(row))
+      .filter(matchCommonFilters)
       .map((row, idx) => ({ ...row, no: idx + 1 }));
-  }, [activeRows, nameFilter, entitasFilter, positionFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRows, nameFilter, workUnitFilter, entitasFilter, departmentFilter, locationFilter, positionFilter]);
 
   // Apply filter untuk Tab 2 (Karyawan Tidak Aktif)
   const filteredInactiveData = useMemo(() => {
-    const byName = (row) =>
-      !nameFilter || (row.name || "").toString().toLowerCase().includes(nameFilter.toLowerCase());
-    const byEntitas = (row) => !entitasFilter?.length || entitasFilter.includes(row.entitas);
-    const byPosition = (row) => !positionFilter || row.position === positionFilter;
     return inactiveRows
-      .filter((row) => byName(row) && byEntitas(row) && byPosition(row))
+      .filter(matchCommonFilters)
       .map((row, idx) => ({ ...row, no: idx + 1 }));
-  }, [inactiveRows, nameFilter, entitasFilter, positionFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inactiveRows, nameFilter, workUnitFilter, entitasFilter, departmentFilter, locationFilter, positionFilter]);
 
   const resetFilters = () => {
     setSearchInput("");
     setNameFilter("");
+    setWorkUnitFilter([]);
     setEntitasFilter([]);
+    setDepartmentFilter(undefined);
+    setLocationFilter(undefined);
     setPositionFilter(undefined);
     setCardPage(1);
   };
@@ -680,11 +713,8 @@ export default function AttendanceTable() {
 
   const StackedChip = ({ value, color = "blue" }) => {
     const lines = chunkWords(value, 2);
-    const bg =
-      color === "green"
-        ? "linear-gradient(180deg,#f6ffed,#e6fffb)"
-        : "linear-gradient(180deg,#f0f5ff,#e6f4ff)";
-    const fg = color === "green" ? "#135200" : "#10239E";
+    const bg = color === "green" ? "#e6f4f4" : "#f1f5f9";
+    const fg = color === "green" ? "#1f5f5f" : "#334155";
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         {lines.map((ln, idx) => (
@@ -719,21 +749,21 @@ export default function AttendanceTable() {
       return {
         background:
           hol.codes?.includes("LN") && hol.codes?.includes("CB")
-            ? "linear-gradient(180deg,#fff0f6,#fffbe6)" // LN+CB
+            ? "#fff1f2"
             : hol.codes?.includes("LN")
-              ? "linear-gradient(180deg,#fff0f6,#fff7f3)" // LN
-              : "linear-gradient(180deg,#fffbe6,#fff7e6)", // CB
-        color: "#1f1f1f",
-        borderBottom: "1px solid #ffd666",
+              ? "#fff1f2"
+              : "#fefce8",
+        color: "#0f172a",
+        borderBottom: "1px solid #fde68a",
       };
     }
     if (d.day() === 0) {
-      return { background: "linear-gradient(180deg,#ffeaea, #fff5f5)", color: "#d4380d" }; // Minggu
+      return { background: "#fef2f2", color: "#b91c1c" }; // Minggu
     }
     if (d.day() === 6) {
-      return { background: "linear-gradient(180deg,#eef3ff, #f5f8ff)", color: "#1d39c4" }; // Sabtu
+      return { background: "#f0f9f9", color: "#287878" }; // Sabtu
     }
-    return { background: "linear-gradient(180deg,#f7faff,#ffffff)", color: "#1f1f1f" }; // Sen–Jum
+    return { background: "#f8fafc", color: "#334155" }; // Sen–Jum
   };
 
   // ===== Columns Tab 1: Karyawan Aktif dengan Action OFF =====
@@ -746,7 +776,7 @@ export default function AttendanceTable() {
       align: "center",
       fixed: isMobile ? undefined : "left",
       onHeaderCell: () => ({
-        style: { background: "linear-gradient(180deg,#e6f4ff,#ffffff)", fontWeight: 700 },
+        style: { background: "#f8fafc", fontWeight: 600 },
       }),
     },
     {
@@ -756,7 +786,7 @@ export default function AttendanceTable() {
       align: "center",
       fixed: isMobile ? undefined : "left",
       onHeaderCell: () => ({
-        style: { background: "linear-gradient(180deg,#e6f4ff,#ffffff)", fontWeight: 700 },
+        style: { background: "#f8fafc", fontWeight: 600 },
       }),
       render: (_, record) => (
         <Popconfirm
@@ -806,7 +836,7 @@ export default function AttendanceTable() {
       width: isMobile ? 120 : 140,
       fixed: "left",
       onHeaderCell: () => ({
-        style: { background: "linear-gradient(180deg,#e6f4ff,#ffffff)", fontWeight: 700 },
+        style: { background: "#f8fafc", fontWeight: 600 },
       }),
       onCell: () => ({
         style: {
@@ -823,10 +853,10 @@ export default function AttendanceTable() {
       title: "Entitas",
       dataIndex: "entitas",
       key: "entitas",
-      width: isMobile ? 85 : 120,
+      width: isMobile ? 105 : 150,
       fixed: isMobile ? undefined : "left",
       onHeaderCell: () => ({
-        style: { background: "linear-gradient(180deg,#e6f4ff,#ffffff)", fontWeight: 700 },
+        style: { background: "#f8fafc", fontWeight: 600 },
       }),
       onCell: () => ({
         style: {
@@ -846,7 +876,7 @@ export default function AttendanceTable() {
       width: isMobile ? 100 : 120,
       fixed: isMobile ? undefined : "left",
       onHeaderCell: () => ({
-        style: { background: "linear-gradient(180deg,#e6f4ff,#ffffff)", fontWeight: 700 },
+        style: { background: "#f8fafc", fontWeight: 600 },
       }),
       onCell: () => ({
         style: {
@@ -871,18 +901,19 @@ export default function AttendanceTable() {
       const isToday = dayjs().isSame(d, "day");
 
       const titleContent = (
-        <div style={{ lineHeight: 1.1, textAlign: "center" }}>
+        <div style={{ lineHeight: 1.2, textAlign: "center", whiteSpace: "nowrap" }}>
           <div
             style={{
               fontSize: DAY_HEADER_FSIZE_DOW,
-              fontWeight: 700,
-              textTransform: "uppercase",
+              fontWeight: 600,
+              letterSpacing: "0.02em",
               opacity: 0.85,
+              whiteSpace: "nowrap",
             }}
           >
-            {d.format("ddd")}
+            {SHORT_DOW_ID[d.day()]}
           </div>
-          <div style={{ fontSize: DAY_HEADER_FSIZE_DATE }}>{d.format("D")}</div>
+          <div style={{ fontSize: DAY_HEADER_FSIZE_DATE, fontWeight: 600, marginTop: 1 }}>{d.format("D")}</div>
           {hol?.isHoliday && (
             <div style={{ marginTop: 2 }}>
               {hol.codes?.map((c) => (
@@ -927,10 +958,10 @@ export default function AttendanceTable() {
             return {
               style: {
                 ...base,
-                background: "linear-gradient(180deg,#fffbe6,#fff1b8)",
-                color: "#ad6800",
-                fontWeight: 700,
-                borderInline: "1px solid #ffe58f",
+                background: "#fffbeb",
+                color: "#b45309",
+                fontWeight: 600,
+                borderInline: "1px solid #fde68a",
               },
             };
           }
@@ -938,10 +969,10 @@ export default function AttendanceTable() {
             return {
               style: {
                 ...base,
-                background: "linear-gradient(180deg,#f6ffed,#e6fffb)",
-                color: "#135200",
+                background: "#e6f4f4",
+                color: "#1f5f5f",
                 fontWeight: 600,
-                borderInline: "1px solid #b7eb8f",
+                borderInline: "1px solid #b8dede",
               },
             };
           }
@@ -987,7 +1018,7 @@ export default function AttendanceTable() {
       width: 56,
       align: "center",
       onHeaderCell: () => ({
-        style: { background: "linear-gradient(180deg,#fff1f0,#ffffff)", fontWeight: 700 },
+        style: { background: "#fef2f2", fontWeight: 600 },
       }),
     },
     {
@@ -995,7 +1026,7 @@ export default function AttendanceTable() {
       dataIndex: "name",
       key: "name",
       onHeaderCell: () => ({
-        style: { background: "linear-gradient(180deg,#fff1f0,#ffffff)", fontWeight: 700 },
+        style: { background: "#fef2f2", fontWeight: 600 },
       }),
       render: (text) => (
         <Space>
@@ -1008,9 +1039,9 @@ export default function AttendanceTable() {
       title: "Entitas",
       dataIndex: "entitas",
       key: "entitas",
-      width: 160,
+      width: 170,
       onHeaderCell: () => ({
-        style: { background: "linear-gradient(180deg,#fff1f0,#ffffff)", fontWeight: 700 },
+        style: { background: "#fef2f2", fontWeight: 600 },
       }),
       render: (text) => <StackedChip value={text} color="green" />,
     },
@@ -1020,7 +1051,7 @@ export default function AttendanceTable() {
       key: "position",
       width: 180,
       onHeaderCell: () => ({
-        style: { background: "linear-gradient(180deg,#fff1f0,#ffffff)", fontWeight: 700 },
+        style: { background: "#fef2f2", fontWeight: 600 },
       }),
       render: (text) => <StackedChip value={text} color="blue" />,
     },
@@ -1030,7 +1061,7 @@ export default function AttendanceTable() {
       width: 150,
       align: "center",
       onHeaderCell: () => ({
-        style: { background: "linear-gradient(180deg,#fff1f0,#ffffff)", fontWeight: 700 },
+        style: { background: "#fef2f2", fontWeight: 600 },
       }),
       render: () => (
         <Tag color="error" style={{ borderRadius: 6, fontWeight: 600, padding: "2px 8px" }}>
@@ -1044,7 +1075,7 @@ export default function AttendanceTable() {
       width: 140,
       align: "center",
       onHeaderCell: () => ({
-        style: { background: "linear-gradient(180deg,#fff1f0,#ffffff)", fontWeight: 700 },
+        style: { background: "#fef2f2", fontWeight: 600 },
       }),
       render: (_, record) => (
         <Popconfirm
@@ -1084,16 +1115,16 @@ export default function AttendanceTable() {
 
   return (
     <div style={{ padding: 12 }}>
-      {/* Header Elegan & Modern */}
+      {/* Header tema Delmar */}
       <div
         style={{
-          background: "linear-gradient(135deg, #1e293b 0%, #0f172a 100%)",
-          color: "#fff",
-          padding: "16px 20px",
-          borderRadius: 16,
+          background: "#ffffff",
+          color: "#0f172a",
+          padding: "14px 20px",
+          borderRadius: 10,
           marginBottom: 14,
-          boxShadow: "0 8px 24px -4px rgba(15, 23, 42, 0.25)",
-          border: "1px solid #334155",
+          border: "1px solid #e2e8f0",
+          borderLeft: "4px solid #339393",
         }}
       >
         <div
@@ -1105,54 +1136,54 @@ export default function AttendanceTable() {
             gap: 12,
           }}
         >
-          <div style={{ fontSize: 18, fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}>
-            <span>📋 Ringkasan Absensi Karyawan</span>
+          <div style={{ fontSize: 18, fontWeight: 600, color: "#0f172a", display: "flex", alignItems: "center", gap: 8 }}>
+            <span>Ringkasan Absensi Karyawan</span>
           </div>
         </div>
 
         {/* Quick Summary Info di dalam Card Header */}
         <div
           style={{
-            marginTop: 12,
+            marginTop: 10,
             paddingTop: 10,
-            borderTop: "1px solid rgba(255, 255, 255, 0.12)",
+            borderTop: "1px solid #f1f5f9",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
             gap: 12,
             flexWrap: "wrap",
             fontSize: 12.5,
-            color: "#cbd5e1",
+            color: "#64748b",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <TeamOutlined style={{ color: "#38bdf8" }} />
+              <TeamOutlined style={{ color: "#339393" }} />
               <span>
-                Karyawan Ditampilkan: <b style={{ color: "#ffffff" }}>{filteredActiveData.length}</b> dari {activeRows.length} aktif
+                Karyawan Ditampilkan: <b style={{ color: "#0f172a" }}>{filteredActiveData.length}</b> dari {activeRows.length} aktif
               </span>
             </div>
-            <span style={{ color: "rgba(255, 255, 255, 0.25)" }}>•</span>
+            <span style={{ color: "#cbd5e1" }}>•</span>
             <div>
               <span>
-                Filter Entitas: <b style={{ color: "#ffffff" }}>{entitasFilter.length > 0 ? entitasFilter.join(", ") : "Semua Entitas"}</b>
+                Filter Work Unit: <b style={{ color: "#0f172a" }}>{workUnitFilter.length > 0 ? workUnitFilter.join(", ") : "Semua Work Unit"}</b>
               </span>
             </div>
-            <span style={{ color: "rgba(255, 255, 255, 0.25)" }}>•</span>
+            <span style={{ color: "#cbd5e1" }}>•</span>
             <div>
               <span>
-                Periode: <b style={{ color: "#38bdf8" }}>{dateRange[0]?.format("D MMM YYYY")} — {dateRange[1]?.format("D MMM YYYY")}</b>
+                Periode: <b style={{ color: "#287878" }}>{dateRange[0]?.format("D MMM YYYY")} — {dateRange[1]?.format("D MMM YYYY")}</b>
               </span>
             </div>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <Tag color="cyan" style={{ borderRadius: 6, fontWeight: 600, padding: "3px 10px", margin: 0, fontSize: 12 }}>
+            <Tag color="cyan" style={{ borderRadius: 4, fontWeight: 500, padding: "2px 8px", margin: 0, fontSize: 12 }}>
               {dateList.length} Hari Aktif
             </Tag>
             <Tooltip title="Hari Sabtu & Minggu ditandai berbeda. Hari Libur Nasional & Cuti Bersama diberi sorotan khusus.">
-              <Tag color="default" style={{ borderRadius: 6, background: "rgba(255,255,255,0.12)", color: "#e2e8f0", border: "none", margin: 0, fontSize: 12 }}>
-                💡 Weekend & Libur Highlighted
+              <Tag color="default" style={{ borderRadius: 4, background: "#f8fafc", color: "#475569", border: "1px solid #e2e8f0", margin: 0, fontSize: 12 }}>
+                Weekend & Libur Ditandai
               </Tag>
             </Tooltip>
           </div>
@@ -1192,7 +1223,22 @@ export default function AttendanceTable() {
           allowClear
           showSearch
           maxTagCount="responsive"
-          placeholder="🏢 Filter Entitas (Bisa Banyak)"
+          placeholder="Filter Work Unit"
+          optionFilterProp="label"
+          value={workUnitFilter}
+          onChange={(v) => {
+            setWorkUnitFilter(v || []);
+            setCardPage(1);
+          }}
+          options={workUnitOptions}
+          style={{ minWidth: screens.xs ? "100%" : 190, maxWidth: 280 }}
+        />
+        <Select
+          mode="multiple"
+          allowClear
+          showSearch
+          maxTagCount="responsive"
+          placeholder="Filter Entitas"
           optionFilterProp="label"
           value={entitasFilter}
           onChange={(v) => {
@@ -1200,7 +1246,33 @@ export default function AttendanceTable() {
             setCardPage(1);
           }}
           options={entitasOptions}
-          style={{ minWidth: screens.xs ? "100%" : 220, maxWidth: 340 }}
+          style={{ minWidth: screens.xs ? "100%" : 175, maxWidth: 260 }}
+        />
+        <Select
+          allowClear
+          showSearch
+          placeholder="Filter Departemen"
+          optionFilterProp="label"
+          value={departmentFilter}
+          onChange={(v) => {
+            setDepartmentFilter(v);
+            setCardPage(1);
+          }}
+          options={departmentOptions}
+          style={{ width: screens.xs ? 'calc(50% - 4px)' : 155 }}
+        />
+        <Select
+          allowClear
+          showSearch
+          placeholder="Filter Lokasi"
+          optionFilterProp="label"
+          value={locationFilter}
+          onChange={(v) => {
+            setLocationFilter(v);
+            setCardPage(1);
+          }}
+          options={locationOptions}
+          style={{ width: screens.xs ? 'calc(50% - 4px)' : 145 }}
         />
         <Select
           allowClear
@@ -1232,13 +1304,12 @@ export default function AttendanceTable() {
             key: "active",
             label: (
               <Space size={6}>
-                <TeamOutlined style={{ color: activeTab === "active" ? "#1677ff" : "inherit" }} />
-                <span style={{ fontWeight: 600 }}>List Data Absen (Karyawan Aktif)</span>
+                <TeamOutlined style={{ color: activeTab === "active" ? "#339393" : "inherit" }} />
+                <span style={{ fontWeight: 600 }}>List Data Absen Aktif</span>
                 <Badge
                   count={filteredActiveData.length}
                   style={{
-                    backgroundColor: activeTab === "active" ? "#1677ff" : "#8c8c8c",
-                    boxShadow: activeTab === "active" ? "0 2px 4px rgba(22,119,255,0.25)" : "none",
+                    backgroundColor: activeTab === "active" ? "#339393" : "#94a3b8",
                   }}
                   overflowCount={999}
                 />

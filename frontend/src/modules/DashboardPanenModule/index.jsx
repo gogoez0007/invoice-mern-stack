@@ -135,7 +135,7 @@ export default function DashboardPanenModule() {
           <Col className="gutter-row w-full" sm={{ span: 24 }} md={{ span: 24 }} lg={{ span: 24 }}>
             <div >
               <PanenBarLineChart
-                title="Tren Panen"
+                title="Dashboard Panen & Pembelian"
               />
             </div>
           </Col>
@@ -154,7 +154,7 @@ export default function DashboardPanenModule() {
           <Col className="gutter-row w-full" sm={{ span: 24 }} md={{ span: 24 }} lg={{ span: 12 }}>
             <div>
               <PanenPieChart
-                title="Statistik Panen (Bulan)"
+                title="Statistik Bulanan"
                 filterMode='Bulan'
                 isLoading={attendanceLoading}
                 statistics={attendanceStatistics}
@@ -164,7 +164,7 @@ export default function DashboardPanenModule() {
           <Col className="gutter-row w-full" sm={{ span: 24 }} md={{ span: 24 }} lg={{ span: 12 }}>
             <div >
               <PanenPieChart
-                title="Statistik Panen (Tahun)"
+                title="Statistik Tahunan"
                 isLoading={attendanceLoading}
                 statistics={attendanceStatistics}
               />

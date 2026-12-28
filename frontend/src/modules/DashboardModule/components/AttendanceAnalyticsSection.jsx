@@ -50,6 +50,7 @@ import {
 import dayjs from "dayjs";
 import "dayjs/locale/id";
 import { request } from "@/request";
+import { leaveApprovalService } from "@/request/leaveApprovalService";
 
 dayjs.locale("id");
 const { RangePicker } = DatePicker;
@@ -97,7 +98,7 @@ const CATEGORY_CONFIGS = [
 
 // Presets rentang tanggal
 const RANGE_PRESETS = [
-  { label: "Bulan Ini (s/d Hari Ini)", value: [dayjs().startOf("month"), dayjs()] },
+  { label: "Bulan Ini", value: [dayjs().startOf("month"), dayjs()] },
   { label: "Bulan Penuh Ini", value: [dayjs().startOf("month"), dayjs().endOf("month")] },
   { label: "7 Hari Terakhir", value: [dayjs().subtract(6, "day"), dayjs()] },
   { label: "14 Hari Terakhir", value: [dayjs().subtract(13, "day"), dayjs()] },
@@ -240,12 +241,11 @@ function CustomLineTooltip({ active, payload, label, onOpenDetail }) {
         }}
         style={{
           width: "100%",
-          borderRadius: 8,
-          fontSize: 11.5,
-          fontWeight: 600,
-          background: "linear-gradient(135deg, #0284c7, #0369a1)",
-          borderColor: "#0284c7",
-          boxShadow: "0 2px 6px rgba(2, 132, 199, 0.25)",
+          borderRadius: 6,
+          fontSize: 12,
+          fontWeight: 500,
+          background: "#339393",
+          borderColor: "#339393",
         }}
       >
         Lihat Detail Absensi
@@ -254,7 +254,7 @@ function CustomLineTooltip({ active, payload, label, onOpenDetail }) {
   );
 }
 
-export default function AttendanceAnalyticsSection({ onEntitasChange }) {
+export default function AttendanceAnalyticsSection({ onWorkUnitChange }) {
   const screens = Grid.useBreakpoint();
   const isMobile = screens.xs || !screens.md;
 
@@ -262,12 +262,21 @@ export default function AttendanceAnalyticsSection({ onEntitasChange }) {
   const [dateRange, setDateRange] = useState([dayjs().startOf("month"), dayjs()]);
   // 2. DEFAULT KATEGORI: HADIR, TELAT, dan IZIN (Sesuai Permintaan Pengguna)
   const [selectedCategories, setSelectedCategories] = useState(["hadir", "telat", "izin"]);
+  const [selectedWorkUnitIds, setSelectedWorkUnitIds] = useState([]);
   const [selectedEntitasIds, setSelectedEntitasIds] = useState([]);
+  const [selectedDept, setSelectedDept] = useState(undefined);
+  const [selectedLocationId, setSelectedLocationId] = useState(undefined);
+  const [selectedPosition, setSelectedPosition] = useState(undefined);
+  const [searchKeyword, setSearchKeyword] = useState("");
   const [showLabels, setShowLabels] = useState(true);
 
   const [statistics, setStatistics] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [workUnitList, setWorkUnitList] = useState([]);
   const [entitasList, setEntitasList] = useState([]);
+  const [deptList, setDeptList] = useState([]);
+  const [locationList, setLocationList] = useState([]);
+  const [positionList, setPositionList] = useState([]);
   const [mobileTabKey, setMobileTabKey] = useState("line");
 
   // Detail Modal State
@@ -278,17 +287,30 @@ export default function AttendanceAnalyticsSection({ onEntitasChange }) {
   const [modalFilterStatus, setModalFilterStatus] = useState("SEMUA");
   const [modalSearch, setModalSearch] = useState("");
 
-  // Fetch Master Entitas
+  // Fetch Master Work Unit, Entitas, Departemen, Lokasi, Posisi (RBAC-scoped)
   useEffect(() => {
     let isMounted = true;
     (async () => {
       try {
-        const res = await request.get_entitas();
-        if (isMounted && Array.isArray(res)) {
-          setEntitasList(res);
+        const res = await leaveApprovalService.getFilterOptions();
+        if (isMounted && res?.success && res.result) {
+          setWorkUnitList(res.result.work_units || []);
+          setEntitasList(res.result.entitas || []);
+          setDeptList(res.result.departments || []);
+          setLocationList(res.result.locations || []);
+          setPositionList(res.result.positions || []);
+          return;
         }
       } catch (err) {
-        console.warn("Gagal mengambil master entitas:", err);
+        console.warn("Fallback get_work_units:", err);
+      }
+      try {
+        const res = await request.get_work_units();
+        if (isMounted && Array.isArray(res)) {
+          setWorkUnitList(res);
+        }
+      } catch (err) {
+        console.warn("Gagal mengambil daftar work unit:", err);
       }
     })();
     return () => {
@@ -296,17 +318,25 @@ export default function AttendanceAnalyticsSection({ onEntitasChange }) {
     };
   }, []);
 
+  const buildFilterQueryParams = (wuIds = selectedWorkUnitIds, entIds = selectedEntitasIds, dept = selectedDept, locId = selectedLocationId, pos = selectedPosition, q = searchKeyword) => {
+    const options = {};
+    if (wuIds && wuIds.length > 0) options.work_unit_ids = wuIds.join(",");
+    if (entIds && entIds.length > 0) options.entitas_ids = entIds.join(",");
+    if (dept) options.department = dept;
+    if (locId) options.location_id = locId;
+    if (pos) options.position = pos;
+    if (q && q.trim()) options.q = q.trim();
+    return options;
+  };
+
   // Fetch Data Tren & Statistik Terpadu (Single Source of Truth)
-  const fetchData = async (range = dateRange, entIds = selectedEntitasIds) => {
+  const fetchData = async (range = dateRange) => {
     setIsLoading(true);
     try {
       const startDate = range?.[0] ? range[0].format("YYYY-MM-DD") : dayjs().startOf("month").format("YYYY-MM-DD");
       const endDate = range?.[1] ? range[1].format("YYYY-MM-DD") : dayjs().format("YYYY-MM-DD");
 
-      const options = { startDate, endDate };
-      if (entIds && entIds.length > 0) {
-        options.entitas_ids = entIds.join(",");
-      }
+      const options = { startDate, endDate, ...buildFilterQueryParams() };
 
       const response = await request.line_stats({
         entity: "attendance",
@@ -323,8 +353,12 @@ export default function AttendanceAnalyticsSection({ onEntitasChange }) {
   };
 
   useEffect(() => {
-    fetchData(dateRange, selectedEntitasIds);
-  }, [dateRange, selectedEntitasIds]);
+    const timer = setTimeout(() => {
+      fetchData(dateRange);
+    }, searchKeyword ? 300 : 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dateRange, selectedWorkUnitIds, selectedEntitasIds, selectedDept, selectedLocationId, selectedPosition, searchKeyword]);
 
   // Helper fetch data detail harian untuk modal
   const fetchDetailForDate = async (targetDate) => {
@@ -336,7 +370,7 @@ export default function AttendanceAnalyticsSection({ onEntitasChange }) {
     try {
       const res = await request.attendance_daily_detail({
         date: formattedDate,
-        entitas_ids: selectedEntitasIds.length > 0 ? selectedEntitasIds.join(",") : undefined,
+        ...buildFilterQueryParams(),
       });
       setModalData(res || { summary: {}, employees: [] });
     } catch (err) {
@@ -696,7 +730,7 @@ export default function AttendanceAnalyticsSection({ onEntitasChange }) {
               size="middle"
             />
 
-            {/* Filter Entitas Multi-Select */}
+            {/* Filter Work Unit Multi-Select */}
             <Select
               mode="multiple"
               allowClear
@@ -704,12 +738,30 @@ export default function AttendanceAnalyticsSection({ onEntitasChange }) {
               placeholder={
                 <span>
                   <ApartmentOutlined style={{ marginRight: 5 }} />
-                  Semua Entitas
+                  Semua Work Unit
                 </span>
               }
+              value={selectedWorkUnitIds}
+              onChange={(val) => { setSelectedWorkUnitIds(val); onWorkUnitChange?.(val); }}
+              style={{ minWidth: screens.xs ? "100%" : 175, maxWidth: 250 }}
+              size="middle"
+            >
+              {workUnitList.map((w) => (
+                <Option key={w.id} value={w.id}>
+                  {w.name}
+                </Option>
+              ))}
+            </Select>
+
+            {/* Filter Entitas Multi-Select */}
+            <Select
+              mode="multiple"
+              allowClear
+              maxTagCount="responsive"
+              placeholder="Semua Entitas"
               value={selectedEntitasIds}
-              onChange={(val) => { setSelectedEntitasIds(val); onEntitasChange?.(val); }}
-              style={{ minWidth: screens.xs ? "100%" : 190, maxWidth: 280 }}
+              onChange={setSelectedEntitasIds}
+              style={{ minWidth: screens.xs ? "100%" : 165, maxWidth: 240 }}
               size="middle"
             >
               {entitasList.map((e) => (
@@ -718,6 +770,54 @@ export default function AttendanceAnalyticsSection({ onEntitasChange }) {
                 </Option>
               ))}
             </Select>
+
+            {/* Filter Departemen */}
+            <Select
+              allowClear
+              showSearch
+              placeholder="Departemen"
+              value={selectedDept}
+              onChange={setSelectedDept}
+              style={{ width: screens.xs ? "100%" : 155 }}
+              size="middle"
+              options={deptList.map((d) => ({ label: d, value: d }))}
+            />
+
+            {/* Filter Lokasi */}
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Lokasi"
+              value={selectedLocationId}
+              onChange={setSelectedLocationId}
+              style={{ width: screens.xs ? "100%" : 150 }}
+              size="middle"
+              options={locationList.map((l) => ({ label: l.name, value: l.id }))}
+            />
+
+            {/* Filter Posisi */}
+            <Select
+              allowClear
+              showSearch
+              placeholder="Posisi"
+              value={selectedPosition}
+              onChange={setSelectedPosition}
+              style={{ width: screens.xs ? "100%" : 150 }}
+              size="middle"
+              options={positionList.map((p) => ({ label: p, value: p }))}
+            />
+
+            {/* Search Karyawan */}
+            <Input
+              allowClear
+              prefix={<SearchOutlined style={{ color: "#94a3b8" }} />}
+              placeholder="Cari karyawan..."
+              value={searchKeyword}
+              onChange={(e) => setSearchKeyword(e.target.value)}
+              style={{ width: screens.xs ? "100%" : 165 }}
+              size="middle"
+            />
 
             {/* Toggle Label Nilai di Atas Titik Chart */}
             <Button

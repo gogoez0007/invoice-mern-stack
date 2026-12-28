@@ -43,7 +43,7 @@ function AddNewItem({ config }) {
 export default function DataTable({ config, extra = [] }) {
   const { isMobile } = useResponsive();
   const translate = useLanguage();
-  let { entity, dataTableColumns, disableAdd = false, searchConfig } = config;
+  let { entity, dataTableColumns, disableAdd = false, searchConfig, filterBar = null, extraQueryParams = null } = config;
 
   const { DATATABLE_TITLE } = config;
 
@@ -54,6 +54,7 @@ export default function DataTable({ config, extra = [] }) {
   const { erpContextAction } = useErpContext();
   const { modal } = erpContextAction;
   const [currentPagination, setCurrentPagination] = useState({ current: 1, pageSize: 10 });
+  const [searchValue, setSearchValue] = useState('');
 
   const items = [
     {
@@ -154,12 +155,19 @@ export default function DataTable({ config, extra = [] }) {
   const dispatch = useDispatch();
 
   const handelDataTableLoad = (pagination) => {
-    const options = { page: pagination?.current || 1, items: pagination?.pageSize || 10 };
+    const nextPag = { current: pagination?.current || 1, pageSize: pagination?.pageSize || 10 };
+    setCurrentPagination(nextPag);
+    const options = {
+      page: nextPag.current,
+      items: nextPag.pageSize,
+      ...(searchValue ? { q: searchValue, fields: searchConfig?.searchFields || '' } : {}),
+      ...(extraQueryParams || {}),
+    };
     dispatch(erp.list({ entity, options }));
   };
 
   const dispatcher = () => {
-    dispatch(erp.list({ entity }));
+    dispatch(erp.list({ entity, options: { page: 1, items: currentPagination.pageSize, ...(extraQueryParams || {}) } }));
   };
 
   useEffect(() => {
@@ -172,8 +180,15 @@ export default function DataTable({ config, extra = [] }) {
 
   const filterTable = (e) => {
     const value = e.target.value;
+    setSearchValue(value);
     setCurrentPagination({ current: 1, pageSize: currentPagination.pageSize });
-    const options = { q: value, fields: searchConfig?.searchFields || '', page: 1, items: currentPagination.pageSize };
+    const options = {
+      q: value,
+      fields: searchConfig?.searchFields || '',
+      ...(extraQueryParams || {}),
+      page: 1,
+      items: currentPagination.pageSize,
+    };
     dispatch(erp.list({ entity, options }));
   };
 
@@ -241,6 +256,7 @@ export default function DataTable({ config, extra = [] }) {
       )}
 
       <div style={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+        {filterBar ? <div style={{ marginBottom: 14 }}>{filterBar}</div> : null}
         <Table
           columns={dataTableColumns}
           rowKey={(item) => item.id}

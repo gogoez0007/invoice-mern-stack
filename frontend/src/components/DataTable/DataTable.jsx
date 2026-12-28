@@ -45,7 +45,7 @@ function AddNewItem({ config }) {
 }
 export default function DataTable({ config, extra = [] }) {
   const { isMobile } = useResponsive();
-  let { entity, dataTableColumns, DATATABLE_TITLE, fields, searchConfig } = config;
+  let { entity, dataTableColumns, DATATABLE_TITLE, fields, searchConfig, filterBar = null, extraQueryParams = null } = config;
   const { crudContextAction } = useCrudContext();
   const { panel, collapsedBox, modal, readBox, editBox, advancedBox } = crudContextAction;
   const translate = useLanguage();
@@ -53,6 +53,7 @@ export default function DataTable({ config, extra = [] }) {
   const { dateFormat } = useDate();
 
   const [currentPagination, setCurrentPagination] = useState({ current: 1, pageSize: 10 });
+  const [searchValue, setSearchValue] = useState('');
 
   const items = [
     {
@@ -175,21 +176,36 @@ export default function DataTable({ config, extra = [] }) {
     const options = {
       page: pagination.current || 1,
       items: pagination.pageSize || 10,
+      ...(searchValue ? { q: searchValue, fields: searchConfig?.searchFields || '' } : {}),
+      ...(extraQueryParams || {}),
       sortField: sorter.field,
       sortOrder: sorter.order,
     };
     dispatch(crud.list({ entity, options }));
-  }, []);
+  }, [entity, searchValue, searchConfig?.searchFields, extraQueryParams]);
 
   const filterTable = (e) => {
     const value = e.target.value;
+    setSearchValue(value);
     setCurrentPagination({ current: 1, pageSize: currentPagination.pageSize });
-    const options = { q: value, fields: searchConfig?.searchFields || '', page: 1, items: currentPagination.pageSize };
+    const options = {
+      q: value,
+      fields: searchConfig?.searchFields || '',
+      ...(extraQueryParams || {}),
+      page: 1,
+      items: currentPagination.pageSize,
+    };
     dispatch(crud.list({ entity, options }));
   };
 
   const dispatcher = () => {
-    dispatch(crud.list({ entity }));
+    const options = {
+      page: 1,
+      items: currentPagination.pageSize,
+      ...(searchValue ? { q: searchValue, fields: searchConfig?.searchFields || '' } : {}),
+      ...(extraQueryParams || {}),
+    };
+    dispatch(crud.list({ entity, options }));
   };
 
   const exportToExcel = () => {
@@ -318,6 +334,7 @@ export default function DataTable({ config, extra = [] }) {
         />
       )}
       <div style={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+        {filterBar ? <div style={{ marginBottom: 14 }}>{filterBar}</div> : null}
         <Table
           columns={dataTableColumns}
           rowKey={(item) => item.id}

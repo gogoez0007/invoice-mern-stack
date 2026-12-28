@@ -41,8 +41,11 @@ import {
 import dayjs from 'dayjs';
 import 'dayjs/locale/id';
 import * as XLSX from 'xlsx';
+import axios from 'axios';
+import storePersist from '@/redux/storePersist';
 import useResponsive from '@/hooks/useResponsive';
 import { leaveApprovalService } from '@/request/leaveApprovalService';
+import PageHeaderBanner from '@/components/PageHeaderBanner';
 
 const { Title, Text, Paragraph } = Typography;
 const { RangePicker } = DatePicker;
@@ -71,12 +74,46 @@ export default function TarikAbsenPage() {
   const { isMobile } = useResponsive();
   const [activeTab, setActiveTab] = useState('attendance'); // 'attendance' | 'employee' | 'monthly_recap'
 
+  // ===================== SHARED FILTER OPTIONS (RBAC-SCOPED FROM DB) =====================
+  const [filterOpts, setFilterOpts] = useState({
+    work_units: [],
+    entitas: [],
+    departments: [],
+    positions: [],
+  });
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await leaveApprovalService.getFilterOptions();
+        if (mounted && res?.success && res.result) {
+          setFilterOpts({
+            work_units: res.result.work_units || [],
+            entitas: res.result.entitas || [],
+            departments: res.result.departments || [],
+            positions: res.result.positions || [],
+          });
+        }
+      } catch (err) {
+        console.warn('Gagal memuat opsi filter Laporan HR:', err);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   // ===================== TAB 1: ATTENDANCE STATE =====================
   const [attDateRange, setAttDateRange] = useState([
     dayjs().subtract(30, 'day'),
     dayjs(),
   ]);
+  const [attWorkUnitIds, setAttWorkUnitIds] = useState([]);
+  const [attEntitasIds, setAttEntitasIds] = useState([]);
   const [attDept, setAttDept] = useState('all');
+  const [attEmpStatus, setAttEmpStatus] = useState('all');
+  const [attLeaveFilter, setAttLeaveFilter] = useState('all');
   const [attSearch, setAttSearch] = useState('');
   const [attLoading, setAttLoading] = useState(false);
   const [attData, setAttData] = useState([]);
@@ -85,7 +122,11 @@ export default function TarikAbsenPage() {
 
   // ===================== TAB 2: EMPLOYEE STATE =====================
   const [empStatus, setEmpStatus] = useState('all'); // 'all' | '1' (aktif) | '0' (non-aktif)
+  const [empWorkUnitIds, setEmpWorkUnitIds] = useState([]);
+  const [empEntitasIds, setEmpEntitasIds] = useState([]);
   const [empDept, setEmpDept] = useState('all');
+  const [empPosition, setEmpPosition] = useState(undefined);
+  const [empJoinRange, setEmpJoinRange] = useState(null);
   const [empSearch, setEmpSearch] = useState('');
   const [empLoading, setEmpLoading] = useState(false);
   const [empData, setEmpData] = useState([]);
@@ -95,21 +136,19 @@ export default function TarikAbsenPage() {
 
   // ===================== TAB 3: MONTHLY RECAP STATE =====================
   const [selectedMonth, setSelectedMonth] = useState(dayjs());
+  const [monthWorkUnitIds, setMonthWorkUnitIds] = useState([]);
+  const [monthEntitasIds, setMonthEntitasIds] = useState([]);
+  const [monthDept, setMonthDept] = useState('all');
   const [monthDownloading, setMonthDownloading] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  // Department List Options
+  const workUnitOptions = filterOpts.work_units.map((w) => ({ label: w.name, value: w.id }));
+  const entitasOptions = filterOpts.entitas.map((e) => ({ label: e.name, value: e.id }));
   const departmentOptions = [
     { label: 'Semua Departemen', value: 'all' },
-    { label: 'Operasional', value: 'Operasional' },
-    { label: 'HRD', value: 'HRD' },
-    { label: 'FAT / Finance', value: 'Finance' },
-    { label: 'Accounting', value: 'Accounting' },
-    { label: 'IT Software & Hardware', value: 'IT' },
-    { label: 'R&D', value: 'R&D' },
-    { label: 'Produksi', value: 'Produksi' },
-    { label: 'Laboratorium', value: 'SPV Laboratorium' },
+    ...filterOpts.departments.map((d) => ({ label: d, value: d })),
   ];
+  const positionOptions = filterOpts.positions.map((p) => ({ label: p, value: p }));
 
   // ===================== FETCH ATTENDANCE DATA =====================
   const fetchAttendance = async (page = 1, pageSize = 20) => {
@@ -120,7 +159,11 @@ export default function TarikAbsenPage() {
         items: pageSize,
         start_date: attDateRange?.[0] ? attDateRange[0].format('YYYY-MM-DD') : undefined,
         end_date: attDateRange?.[1] ? attDateRange[1].format('YYYY-MM-DD') : undefined,
+        work_unit_ids: attWorkUnitIds.length ? attWorkUnitIds.join(',') : undefined,
+        entitas_ids: attEntitasIds.length ? attEntitasIds.join(',') : undefined,
         department: attDept !== 'all' ? attDept : undefined,
+        employee_status: attEmpStatus !== 'all' ? attEmpStatus : undefined,
+        leave_filter: attLeaveFilter !== 'all' ? attLeaveFilter : undefined,
         q: attSearch.trim() || undefined,
       };
 
@@ -149,7 +192,12 @@ export default function TarikAbsenPage() {
         page,
         items: pageSize,
         is_active: empStatus,
+        work_unit_ids: empWorkUnitIds.length ? empWorkUnitIds.join(',') : undefined,
+        entitas_ids: empEntitasIds.length ? empEntitasIds.join(',') : undefined,
         department: empDept !== 'all' ? empDept : undefined,
+        position: empPosition || undefined,
+        join_from: empJoinRange?.[0] ? empJoinRange[0].format('YYYY-MM-DD') : undefined,
+        join_to: empJoinRange?.[1] ? empJoinRange[1].format('YYYY-MM-DD') : undefined,
         q: empSearch.trim() || undefined,
       };
 
@@ -177,7 +225,23 @@ export default function TarikAbsenPage() {
     } else if (activeTab === 'employee') {
       fetchEmployees(1, empPagination.pageSize);
     }
-  }, [activeTab, attDateRange, attDept, attSearch, empStatus, empDept, empSearch]);
+  }, [
+    activeTab,
+    attDateRange,
+    attWorkUnitIds,
+    attEntitasIds,
+    attDept,
+    attEmpStatus,
+    attLeaveFilter,
+    attSearch,
+    empStatus,
+    empWorkUnitIds,
+    empEntitasIds,
+    empDept,
+    empPosition,
+    empJoinRange,
+    empSearch,
+  ]);
 
   // ===================== EXCEL DOWNLOAD HELPERS =====================
   const handleExportAttendanceExcel = async () => {
@@ -188,7 +252,11 @@ export default function TarikAbsenPage() {
         download: '1',
         start_date: attDateRange?.[0] ? attDateRange[0].format('YYYY-MM-DD') : undefined,
         end_date: attDateRange?.[1] ? attDateRange[1].format('YYYY-MM-DD') : undefined,
+        work_unit_ids: attWorkUnitIds.length ? attWorkUnitIds.join(',') : undefined,
+        entitas_ids: attEntitasIds.length ? attEntitasIds.join(',') : undefined,
         department: attDept !== 'all' ? attDept : undefined,
+        employee_status: attEmpStatus !== 'all' ? attEmpStatus : undefined,
+        leave_filter: attLeaveFilter !== 'all' ? attLeaveFilter : undefined,
         q: attSearch.trim() || undefined,
       };
 
@@ -203,6 +271,7 @@ export default function TarikAbsenPage() {
       const formatted = rawRows.map((r, i) => ({
         No: i + 1,
         'Tanggal Absen': r.date ? dayjs(r.date).format('YYYY-MM-DD') : '',
+        'Work Unit': r.work_unit_name || 'Other',
         Entitas: r.entitas_name || 'General',
         'Nama Karyawan': r.employee_name,
         Departemen: r.department || '-',
@@ -239,7 +308,12 @@ export default function TarikAbsenPage() {
       const params = {
         download: '1',
         is_active: empStatus,
+        work_unit_ids: empWorkUnitIds.length ? empWorkUnitIds.join(',') : undefined,
+        entitas_ids: empEntitasIds.length ? empEntitasIds.join(',') : undefined,
         department: empDept !== 'all' ? empDept : undefined,
+        position: empPosition || undefined,
+        join_from: empJoinRange?.[0] ? empJoinRange[0].format('YYYY-MM-DD') : undefined,
+        join_to: empJoinRange?.[1] ? empJoinRange[1].format('YYYY-MM-DD') : undefined,
         q: empSearch.trim() || undefined,
       };
 
@@ -253,6 +327,7 @@ export default function TarikAbsenPage() {
 
       const formatted = rawRows.map((e, i) => ({
         No: i + 1,
+        'Work Unit': e.work_unit_name || 'Other',
         Entitas: e.entitas_name || 'General',
         'Nama Lengkap': e.name,
         Departemen: e.department || '-',
@@ -284,26 +359,54 @@ export default function TarikAbsenPage() {
   const currentTargetUrl = `${BASE_TARIK_ABSEN_URL}/getsummaryabsen/${BULAN_INDONESIA[selectedMonth.month()]}-${selectedMonth.year()}`;
   const currentMonthYearLabel = `${BULAN_INDONESIA[selectedMonth.month()]} ${selectedMonth.year()}`;
 
-  const handleDownloadMonthly = () => {
+  const handleDownloadMonthly = async () => {
     setMonthDownloading(true);
     message.loading({ content: `Memproses download laporan ${currentMonthYearLabel}...`, key: 'download' });
     try {
-      const win = window.open(currentTargetUrl, '_blank');
-      if (!win) {
-        const a = document.createElement('a');
-        a.href = currentTargetUrl;
-        a.target = '_blank';
-        a.download = `Laporan_Absensi_Jam_Kerja_${BULAN_INDONESIA[selectedMonth.month()]}-${selectedMonth.year()}.xlsx`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+      const auth = storePersist.get('auth');
+      const headers = {};
+      if (auth?.current?.token) {
+        headers['Authorization'] = `Bearer ${auth.current.token}`;
       }
-      message.success({ content: `Download laporan ${currentMonthYearLabel} dimulai!`, key: 'download' });
+      const username = auth?.current?.username || auth?.current?.name;
+      if (username) {
+        headers['x-auth-user'] = username;
+      }
+
+      const params = {};
+      if (monthWorkUnitIds.length) params.work_unit_ids = monthWorkUnitIds.join(',');
+      if (monthEntitasIds.length) params.entitas_ids = monthEntitasIds.join(',');
+      if (monthDept && monthDept !== 'all') params.department = monthDept;
+
+      const res = await axios.get(currentTargetUrl, {
+        responseType: 'blob',
+        headers,
+        params,
+      });
+
+      const blobUrl = window.URL.createObjectURL(new Blob([res.data]));
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `Laporan_Absensi_Jam_Kerja_${BULAN_INDONESIA[selectedMonth.month()]}-${selectedMonth.year()}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(blobUrl);
+
+      message.success({ content: `Laporan ${currentMonthYearLabel} berhasil diunduh.`, key: 'download' });
     } catch (err) {
       console.error('Download error:', err);
-      message.error({ content: 'Gagal mendownload laporan: ' + err.message, key: 'download' });
+      let msg = err.message;
+      if (err.response?.data instanceof Blob) {
+        try {
+          msg = await err.response.data.text();
+        } catch (_) {}
+      } else if (err.response?.data?.message) {
+        msg = err.response.data.message;
+      }
+      message.error({ content: 'Gagal mendownload laporan: ' + msg, key: 'download' });
     } finally {
-      setTimeout(() => setMonthDownloading(false), 1200);
+      setMonthDownloading(false);
     }
   };
 
@@ -320,8 +423,8 @@ export default function TarikAbsenPage() {
       title: 'Entitas',
       dataIndex: 'entitas_name',
       key: 'entitas_name',
-      width: 100,
-      render: (v) => <Tag color="geekblue" style={{ fontWeight: 600 }}>{v || 'General'}</Tag>,
+      width: 110,
+      render: (v) => <Tag color="geekblue" style={{ fontWeight: 500 }}>{v || 'General'}</Tag>,
     },
     {
       title: 'Nama Karyawan',
@@ -393,7 +496,7 @@ export default function TarikAbsenPage() {
       dataIndex: 'entitas_name',
       key: 'entitas_name',
       width: 110,
-      render: (v) => <Tag color="geekblue" style={{ fontWeight: 600 }}>{v || 'General'}</Tag>,
+      render: (v) => <Tag color="geekblue" style={{ fontWeight: 500 }}>{v || 'General'}</Tag>,
     },
     {
       title: 'Nama Lengkap',
@@ -448,45 +551,14 @@ export default function TarikAbsenPage() {
   return (
     <div style={{ padding: isMobile ? 12 : 24, maxWidth: 1400, margin: '0 auto' }}>
       {/* Header Banner */}
-      <Card
-        className="shadow-sm"
-        style={{
-          marginBottom: 20,
-          borderRadius: 14,
-          background: 'linear-gradient(135deg, #047857 0%, #0d9488 50%, #0284c7 100%)',
-          color: '#ffffff',
-          border: 'none',
-        }}
-      >
-        <Row justify="space-between" align="middle" gutter={[16, 16]}>
-          <Col xs={24} md={18}>
-            <Space align="center" size={14}>
-              <div
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  padding: 12,
-                  borderRadius: 12,
-                  display: 'flex',
-                  alignItems: 'center',
-                }}
-              >
-                <FileExcelOutlined style={{ fontSize: 28, color: '#ffffff' }} />
-              </div>
-              <div>
-                <Title level={3} style={{ color: '#ffffff', margin: 0, fontWeight: 700 }}>
-                  Report HR
-                </Title>
-                <Paragraph style={{ color: 'rgba(255,255,255,0.85)', margin: 0, fontSize: 13.5 }}>
-                  Laporan absensi periodik, data karyawan per entitas & status keaktifan, serta rekapitulasi jam kerja ke format Excel.
-                </Paragraph>
-              </div>
-            </Space>
-          </Col>
-        </Row>
-      </Card>
+      <PageHeaderBanner
+        icon={<FileExcelOutlined />}
+        title="Laporan HR"
+        tooltip="Laporan absensi periodik, data karyawan per entitas, serta ekspor Excel"
+      />
 
       {/* Main Tabs */}
-      <Card style={{ borderRadius: 12 }}>
+      <Card>
         <Tabs
           activeKey={activeTab}
           onChange={setActiveTab}
@@ -497,7 +569,7 @@ export default function TarikAbsenPage() {
               label: (
                 <Space>
                   <CalendarOutlined />
-                  <span>Tarik Absensi (Periodik)</span>
+                  <span>Tarik Absensi Periodik</span>
                 </Space>
               ),
             },
@@ -506,10 +578,10 @@ export default function TarikAbsenPage() {
               label: (
                 <Space>
                   <TeamOutlined />
-                  <span>Tarik Data Karyawan (Aktif / Non-Aktif)</span>
+                  <span>Tarik Data Karyawan</span>
                   <Badge
                     count={empStats.total_all || undefined}
-                    style={{ backgroundColor: '#047857' }}
+                    style={{ backgroundColor: '#339393' }}
                   />
                 </Space>
               ),
@@ -540,10 +612,10 @@ export default function TarikAbsenPage() {
                 marginTop: 8,
               }}
             >
-              <Row gutter={[12, 12]} align="middle">
-                <Col xs={24} md={8}>
+              <Row gutter={[12, 12]} align="bottom">
+                <Col xs={24} md={6}>
                   <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
-                    Rentang Tanggal (Periodik):
+                    Rentang Tanggal:
                   </Text>
                   <RangePicker
                     value={attDateRange}
@@ -553,23 +625,89 @@ export default function TarikAbsenPage() {
                     allowClear={false}
                   />
                 </Col>
-                <Col xs={24} sm={12} md={5}>
+                <Col xs={24} sm={12} md={4}>
+                  <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
+                    Work Unit:
+                  </Text>
+                  <Select
+                    mode="multiple"
+                    allowClear
+                    showSearch
+                    maxTagCount="responsive"
+                    optionFilterProp="label"
+                    placeholder="Semua Work Unit"
+                    value={attWorkUnitIds}
+                    onChange={setAttWorkUnitIds}
+                    options={workUnitOptions}
+                    style={{ width: '100%' }}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={4}>
+                  <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
+                    Entitas:
+                  </Text>
+                  <Select
+                    mode="multiple"
+                    allowClear
+                    showSearch
+                    maxTagCount="responsive"
+                    optionFilterProp="label"
+                    placeholder="Semua Entitas"
+                    value={attEntitasIds}
+                    onChange={setAttEntitasIds}
+                    options={entitasOptions}
+                    style={{ width: '100%' }}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={4}>
                   <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
                     Departemen:
                   </Text>
                   <Select
+                    showSearch
+                    optionFilterProp="label"
                     value={attDept}
                     onChange={setAttDept}
                     options={departmentOptions}
-                    style={{ width: '100%', borderRadius: 6 }}
+                    style={{ width: '100%' }}
                   />
                 </Col>
-                <Col xs={24} sm={12} md={6}>
+                <Col xs={12} sm={6} md={3}>
+                  <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
+                    Status Karyawan:
+                  </Text>
+                  <Select
+                    value={attEmpStatus}
+                    onChange={setAttEmpStatus}
+                    options={[
+                      { label: 'Semua', value: 'all' },
+                      { label: 'Aktif', value: '1' },
+                      { label: 'Non-Aktif', value: '0' },
+                    ]}
+                    style={{ width: '100%' }}
+                  />
+                </Col>
+                <Col xs={12} sm={6} md={3}>
+                  <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
+                    Keterangan Izin:
+                  </Text>
+                  <Select
+                    value={attLeaveFilter}
+                    onChange={setAttLeaveFilter}
+                    options={[
+                      { label: 'Semua', value: 'all' },
+                      { label: 'Ada Izin', value: 'with_leave' },
+                      { label: 'Tanpa Izin', value: 'no_leave' },
+                    ]}
+                    style={{ width: '100%' }}
+                  />
+                </Col>
+                <Col xs={24} md={14}>
                   <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
                     Pencarian Karyawan:
                   </Text>
                   <Input
-                    placeholder="Nama / NIK / Lokasi..."
+                    placeholder="Nama / NIK / Lokasi / Entitas / Work Unit..."
                     prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
                     value={attSearch}
                     onChange={(e) => setAttSearch(e.target.value)}
@@ -577,21 +715,35 @@ export default function TarikAbsenPage() {
                     style={{ borderRadius: 6 }}
                   />
                 </Col>
-                <Col xs={24} md={5} style={{ textAlign: isMobile ? 'left' : 'right', marginTop: isMobile ? 8 : 18 }}>
-                  <Button
-                    type="primary"
-                    icon={<DownloadOutlined />}
-                    onClick={handleExportAttendanceExcel}
-                    loading={attDownloading}
-                    style={{
-                      background: '#16a34a',
-                      borderColor: '#16a34a',
-                      borderRadius: 6,
-                      fontWeight: 600,
-                    }}
-                  >
-                    Download Excel (.xlsx)
-                  </Button>
+                <Col xs={24} md={10} style={{ textAlign: isMobile ? 'left' : 'right' }}>
+                  <Space wrap>
+                    <Button
+                      onClick={() => {
+                        setAttWorkUnitIds([]);
+                        setAttEntitasIds([]);
+                        setAttDept('all');
+                        setAttEmpStatus('all');
+                        setAttLeaveFilter('all');
+                        setAttSearch('');
+                      }}
+                    >
+                      Reset Filter
+                    </Button>
+                    <Button
+                      type="primary"
+                      icon={<DownloadOutlined />}
+                      onClick={handleExportAttendanceExcel}
+                      loading={attDownloading}
+                      style={{
+                        background: '#16a34a',
+                        borderColor: '#16a34a',
+                        borderRadius: 6,
+                        fontWeight: 600,
+                      }}
+                    >
+                      Download Excel (.xlsx)
+                    </Button>
+                  </Space>
                 </Col>
               </Row>
             </Card>
@@ -665,8 +817,8 @@ export default function TarikAbsenPage() {
                 marginBottom: 16,
               }}
             >
-              <Row gutter={[12, 12]} align="middle">
-                <Col xs={24} md={9}>
+              <Row gutter={[12, 12]} align="bottom">
+                <Col xs={24} md={8}>
                   <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
                     Status Keaktifan Karyawan:
                   </Text>
@@ -680,23 +832,85 @@ export default function TarikAbsenPage() {
                     <Radio.Button value="0">Non-Aktif ({empStats.total_inactive})</Radio.Button>
                   </Radio.Group>
                 </Col>
-                <Col xs={24} sm={12} md={5}>
+                <Col xs={24} sm={12} md={4}>
+                  <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
+                    Work Unit:
+                  </Text>
+                  <Select
+                    mode="multiple"
+                    allowClear
+                    showSearch
+                    maxTagCount="responsive"
+                    optionFilterProp="label"
+                    placeholder="Semua Work Unit"
+                    value={empWorkUnitIds}
+                    onChange={setEmpWorkUnitIds}
+                    options={workUnitOptions}
+                    style={{ width: '100%' }}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={4}>
+                  <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
+                    Entitas:
+                  </Text>
+                  <Select
+                    mode="multiple"
+                    allowClear
+                    showSearch
+                    maxTagCount="responsive"
+                    optionFilterProp="label"
+                    placeholder="Semua Entitas"
+                    value={empEntitasIds}
+                    onChange={setEmpEntitasIds}
+                    options={entitasOptions}
+                    style={{ width: '100%' }}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={4}>
                   <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
                     Departemen:
                   </Text>
                   <Select
+                    showSearch
+                    optionFilterProp="label"
                     value={empDept}
                     onChange={setEmpDept}
                     options={departmentOptions}
-                    style={{ width: '100%', borderRadius: 6 }}
+                    style={{ width: '100%' }}
                   />
                 </Col>
-                <Col xs={24} sm={12} md={5}>
+                <Col xs={24} sm={12} md={4}>
+                  <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
+                    Posisi / Jabatan:
+                  </Text>
+                  <Select
+                    allowClear
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder="Semua Posisi"
+                    value={empPosition}
+                    onChange={setEmpPosition}
+                    options={positionOptions}
+                    style={{ width: '100%' }}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={6}>
+                  <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
+                    Rentang Tgl Bergabung:
+                  </Text>
+                  <RangePicker
+                    value={empJoinRange}
+                    onChange={setEmpJoinRange}
+                    format="DD/MM/YYYY"
+                    style={{ width: '100%' }}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={9}>
                   <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4, color: '#475569' }}>
                     Pencarian Karyawan:
                   </Text>
                   <Input
-                    placeholder="Nama / NIK / Posisi..."
+                    placeholder="Nama / NIK / Posisi / Entitas / Work Unit..."
                     prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
                     value={empSearch}
                     onChange={(e) => setEmpSearch(e.target.value)}
@@ -704,21 +918,36 @@ export default function TarikAbsenPage() {
                     style={{ borderRadius: 6 }}
                   />
                 </Col>
-                <Col xs={24} md={5} style={{ textAlign: isMobile ? 'left' : 'right', marginTop: isMobile ? 8 : 18 }}>
-                  <Button
-                    type="primary"
-                    icon={<DownloadOutlined />}
-                    onClick={handleExportEmployeeExcel}
-                    loading={empDownloading}
-                    style={{
-                      background: '#047857',
-                      borderColor: '#047857',
-                      borderRadius: 6,
-                      fontWeight: 600,
-                    }}
-                  >
-                    Download Excel Karyawan
-                  </Button>
+                <Col xs={24} md={9} style={{ textAlign: isMobile ? 'left' : 'right' }}>
+                  <Space wrap>
+                    <Button
+                      onClick={() => {
+                        setEmpStatus('all');
+                        setEmpWorkUnitIds([]);
+                        setEmpEntitasIds([]);
+                        setEmpDept('all');
+                        setEmpPosition(undefined);
+                        setEmpJoinRange(null);
+                        setEmpSearch('');
+                      }}
+                    >
+                      Reset Filter
+                    </Button>
+                    <Button
+                      type="primary"
+                      icon={<DownloadOutlined />}
+                      onClick={handleExportEmployeeExcel}
+                      loading={empDownloading}
+                      style={{
+                        background: '#047857',
+                        borderColor: '#047857',
+                        borderRadius: 6,
+                        fontWeight: 600,
+                      }}
+                    >
+                      Download Excel Karyawan
+                    </Button>
+                  </Space>
                 </Col>
               </Row>
             </Card>
@@ -747,71 +976,93 @@ export default function TarikAbsenPage() {
 
         {/* ==================== TAB 3: MONTHLY RECAP ==================== */}
         {activeTab === 'monthly_recap' && (
-          <div style={{ padding: '16px 0' }}>
-            <Row gutter={[24, 24]}>
-              <Col xs={24} md={14}>
-                <Card
-                  title={
-                    <Space>
-                      <BarChartOutlined style={{ color: '#0d9488' }} />
-                      <span>Rekap Bulanan Attendance Server</span>
-                    </Space>
-                  }
-                  style={{ borderRadius: 10 }}
-                >
-                  <Paragraph style={{ color: '#64748b', fontSize: 13.5 }}>
-                    Download file rekap kalkulasi kehadiran, keterlambatan, lembur, dan total jam kerja bulanan langsung
-                    dari server pelaporan Delmar Group.
-                  </Paragraph>
+          <div style={{ padding: '12px 0' }}>
+            <Card
+              style={{ maxWidth: 640 }}
+              title={
+                <Space>
+                  <BarChartOutlined style={{ color: '#339393' }} />
+                  <span>Rekap Bulanan Attendance</span>
+                </Space>
+              }
+            >
+              <Paragraph style={{ color: '#64748b', fontSize: 13.5, marginBottom: 16 }}>
+                Download file rekap kehadiran, keterlambatan, lembur, dan total jam kerja bulanan sesuai cakupan akses akun Anda.
+              </Paragraph>
 
-                  <div style={{ margin: '20px 0' }}>
-                    <Text strong style={{ display: 'block', marginBottom: 8 }}>
-                      Pilih Bulan & Tahun Rekap:
-                    </Text>
-                    <DatePicker
-                      picker="month"
-                      value={selectedMonth}
-                      onChange={(date) => setSelectedMonth(date || dayjs())}
-                      format="MMMM YYYY"
-                      style={{ width: '100%', maxWidth: 320, borderRadius: 6 }}
-                      allowClear={false}
-                    />
-                  </div>
+              <Space direction="vertical" size={12} style={{ width: '100%', maxWidth: 380, margin: '16px 0' }}>
+                <div>
+                  <Text strong style={{ display: 'block', marginBottom: 6 }}>
+                    Pilih Bulan & Tahun Rekap:
+                  </Text>
+                  <DatePicker
+                    picker="month"
+                    value={selectedMonth}
+                    onChange={(date) => setSelectedMonth(date || dayjs())}
+                    format="MMMM YYYY"
+                    style={{ width: '100%' }}
+                    allowClear={false}
+                  />
+                </div>
+                <div>
+                  <Text strong style={{ display: 'block', marginBottom: 6 }}>
+                    Filter Work Unit:
+                  </Text>
+                  <Select
+                    mode="multiple"
+                    allowClear
+                    showSearch
+                    maxTagCount="responsive"
+                    optionFilterProp="label"
+                    placeholder="Semua Work Unit sesuai akses"
+                    value={monthWorkUnitIds}
+                    onChange={setMonthWorkUnitIds}
+                    options={workUnitOptions}
+                    style={{ width: '100%' }}
+                  />
+                </div>
+                <div>
+                  <Text strong style={{ display: 'block', marginBottom: 6 }}>
+                    Filter Entitas:
+                  </Text>
+                  <Select
+                    mode="multiple"
+                    allowClear
+                    showSearch
+                    maxTagCount="responsive"
+                    optionFilterProp="label"
+                    placeholder="Semua Entitas"
+                    value={monthEntitasIds}
+                    onChange={setMonthEntitasIds}
+                    options={entitasOptions}
+                    style={{ width: '100%' }}
+                  />
+                </div>
+                <div>
+                  <Text strong style={{ display: 'block', marginBottom: 6 }}>
+                    Filter Departemen:
+                  </Text>
+                  <Select
+                    showSearch
+                    optionFilterProp="label"
+                    value={monthDept}
+                    onChange={setMonthDept}
+                    options={departmentOptions}
+                    style={{ width: '100%' }}
+                  />
+                </div>
+              </Space>
 
-                  <div style={{ margin: '24px 0' }}>
-                    <Button
-                      type="primary"
-                      icon={<DownloadOutlined />}
-                      size="large"
-                      onClick={handleDownloadMonthly}
-                      loading={monthDownloading}
-                      style={{
-                        borderRadius: 8,
-                        background: '#0d9488',
-                        borderColor: '#0d9488',
-                        fontWeight: 600,
-                      }}
-                    >
-                      Download Rekap ({currentMonthYearLabel})
-                    </Button>
-                  </div>
-                </Card>
-              </Col>
-              <Col xs={24} md={10}>
-                <Card
-                  title={<Text strong style={{ fontSize: 14 }}>Target Endpoint Server</Text>}
-                  size="small"
-                  style={{ background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}
-                >
-                  <Paragraph style={{ fontSize: 12.5, color: '#64748b' }}>
-                    URL publik endpoint rekap bulanan:
-                  </Paragraph>
-                  <div style={{ background: '#ffffff', padding: '10px 12px', borderRadius: 6, border: '1px solid #cbd5e1', wordBreak: 'break-all', fontSize: 12, fontFamily: 'monospace' }}>
-                    {currentTargetUrl}
-                  </div>
-                </Card>
-              </Col>
-            </Row>
+              <Button
+                type="primary"
+                icon={<DownloadOutlined />}
+                size="large"
+                onClick={handleDownloadMonthly}
+                loading={monthDownloading}
+              >
+                Download Rekap {currentMonthYearLabel}
+              </Button>
+            </Card>
           </div>
         )}
       </Card>

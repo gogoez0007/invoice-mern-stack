@@ -1,10 +1,8 @@
 import { useState, useEffect, useMemo } from "react";
-import { DatePicker, Spin, Segmented, Empty, Row, Col, Progress } from "antd";
+import { DatePicker, Spin, Segmented, Select, Empty, Row, Col, Progress } from "antd";
 import {
   Bar,
   Line,
-  Area,
-  AreaChart,
   ComposedChart,
   XAxis,
   YAxis,
@@ -14,6 +12,8 @@ import {
 } from "recharts";
 import dayjs from "dayjs";
 import { request } from "@/request";
+import { TRADE_API_BASE_URL } from "@/config/serverApiConfig";
+import YearlyExcelExportButton from "@/components/YearlyExcelExportButton";
 
 const BULAN_SHORT = [
   "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
@@ -78,6 +78,8 @@ export default function BongkarChart({ title = "Dashboard Bongkar & Penjualan" }
   const [groupBy, setGroupBy] = useState("bulanan"); // 'harian' | 'bulanan' | 'tahunan'
   const [kriteria, setKriteria] = useState("berat_bongkar"); // 'berat_bongkar' | 'sub_total'
   const [seriesMode, setSeriesMode] = useState("top6"); // 'top6' | 'total'
+  const [factoryScope, setFactoryScope] = useState("top6"); // 'top6' | 'custom'
+  const [manualFactories, setManualFactories] = useState([]);
 
   const fetchData = async () => {
     setIsLoading(true);
@@ -116,23 +118,36 @@ export default function BongkarChart({ title = "Dashboard Bongkar & Penjualan" }
   const formatMetric = (val) => (isWeight ? `${fmtNum(val, 1)} Ton` : fmtRpCompact(val));
   const formatMetricExact = (val) => (isWeight ? `${fmtNum(val, 2)} Ton` : fmtRpFull(val));
 
-  const { chartData, seriesList, factoryRanking, kpi } = useMemo(() => {
-    // 1. Hitung kontribusi per pabrik
-    const factoryTotals = new Map();
+  const allFactoryRanking = useMemo(() => {
+    const totals = new Map();
     for (const row of rawRows) {
       const pabrik = String(row.nama_pabrik || "Tanpa Pabrik").trim();
       const rawVal = parseFloat(row[`total_${kriteria}`]) || 0;
       if (rawVal <= 0) continue;
-      factoryTotals.set(pabrik, (factoryTotals.get(pabrik) || 0) + toDisplayUnit(rawVal));
+      totals.set(pabrik, (totals.get(pabrik) || 0) + toDisplayUnit(rawVal));
     }
-
-    const ranking = Array.from(factoryTotals.entries())
+    return Array.from(totals.entries())
       .map(([name, total]) => ({ name, total }))
       .sort((a, b) => b.total - a.total);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawRows, kriteria]);
 
-    const top6Names = ranking.slice(0, 6).map((r) => r.name);
-    const top6Set = new Set(top6Names);
-    const hasLainnya = ranking.length > 6;
+  const allFactoryNames = useMemo(() => allFactoryRanking.map((r) => r.name), [allFactoryRanking]);
+
+  useEffect(() => {
+    if (factoryScope === "custom" && manualFactories.length === 0 && allFactoryNames.length > 0) {
+      setManualFactories(allFactoryNames.slice(0, 5));
+    }
+  }, [factoryScope, allFactoryNames, manualFactories.length]);
+
+  const { chartData, seriesList, factoryRanking, kpi } = useMemo(() => {
+    const ranking = allFactoryRanking;
+    const top6Names = allFactoryNames.slice(0, 6);
+    const activeNames = factoryScope === "custom"
+      ? allFactoryNames.filter((n) => manualFactories.includes(n))
+      : top6Names;
+    const activeSet = new Set(activeNames);
+    const hasLainnya = factoryScope === "top6" && ranking.length > 6;
 
     // 2. Bangun slot periode
     let slots = [];
@@ -178,17 +193,20 @@ export default function BongkarChart({ title = "Dashboard Bongkar & Penjualan" }
       const val = toDisplayUnit(parseFloat(row[`total_${kriteria}`]) || 0);
       if (val <= 0) continue;
 
-      bucket.total += val;
-      if (top6Set.has(pabrik)) {
+      if (seriesMode === "total" && factoryScope === "top6") {
+        bucket.total += val;
+      } else if (activeSet.has(pabrik)) {
+        bucket.total += val;
         bucket.byFactory[pabrik] = (bucket.byFactory[pabrik] || 0) + val;
-      } else {
+      } else if (factoryScope === "top6") {
+        bucket.total += val;
         bucket.lainnya += val;
       }
     }
 
-    const sList = top6Names.map((name, idx) => ({
+    const sList = activeNames.map((name, idx) => ({
       key: name,
-      color: PABRIK_PALETTE[idx],
+      color: PABRIK_PALETTE[idx % 6],
     }));
     if (hasLainnya) {
       sList.push({ key: "Pabrik Lainnya", color: PABRIK_PALETTE[6], isOther: true });
@@ -232,7 +250,7 @@ export default function BongkarChart({ title = "Dashboard Bongkar & Penjualan" }
         factoryCount: ranking.length,
       },
     };
-  }, [rawRows, groupBy, kriteria, selectedDate]);
+  }, [rawRows, groupBy, kriteria, selectedDate, seriesMode, factoryScope, manualFactories, allFactoryRanking, allFactoryNames]);
 
   const CustomTooltip = ({ active, payload }) => {
     if (!active || !payload || !payload.length) return null;
@@ -377,8 +395,61 @@ export default function BongkarChart({ title = "Dashboard Bongkar & Penjualan" }
                 { label: "Total", value: "total" },
               ]}
             />
+            <YearlyExcelExportButton
+              baseUrl={TRADE_API_BASE_URL}
+              endpoint="bongkar/export-yearly"
+              yearsEndpoint="bongkar/available-years"
+              filePrefix="Laporan_Bongkar_Penjualan_Yearly"
+              modalTitle="Download Laporan Bongkar / Penjualan (Yearly Excel)"
+              description="File Excel berisi Summary & Chart Tahunan/Bulanan, ringkasan per pabrik & omzet, detail seluruh transaksi bongkar, dan sheet per Top 10 pabrik."
+              defaultYear={selectedDate.year()}
+              countLabel="bongkar"
+            />
           </div>
         </div>
+
+        {/* Filter tambahan saat mode Per Pabrik */}
+        {seriesMode === "top6" && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 12,
+              marginBottom: 16,
+              padding: "10px 14px",
+              background: "#f8fafc",
+              borderRadius: 10,
+              border: "1px solid #e2e8f0",
+            }}
+          >
+            <Segmented
+              size="small"
+              value={factoryScope}
+              onChange={setFactoryScope}
+              options={[
+                { label: "Top 6 + Lainnya", value: "top6" },
+                { label: "Pilih Pabrik", value: "custom" },
+              ]}
+            />
+            {factoryScope === "custom" && (
+              <Select
+                mode="multiple"
+                allowClear
+                showSearch
+                maxTagCount="responsive"
+                style={{ flex: 1, minWidth: 240 }}
+                placeholder="Cari & pilih pabrik..."
+                value={manualFactories}
+                onChange={setManualFactories}
+                options={allFactoryRanking.map((f) => ({
+                  value: f.name,
+                  label: `${f.name} (${formatMetric(f.total)})`,
+                }))}
+              />
+            )}
+          </div>
+        )}
 
         {/* KPI Strip */}
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 20 }}>
@@ -427,98 +498,110 @@ export default function BongkarChart({ title = "Dashboard Bongkar & Penjualan" }
         ) : (
           <>
             <ResponsiveContainer width="100%" height={360}>
-              {seriesMode === "total" ? (
-                <AreaChart data={chartData} margin={{ top: 12, right: 16, left: 10, bottom: 4 }}>
-                  <defs>
-                    <linearGradient id="bongkarAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#0284c7" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#0284c7" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid vertical={false} stroke="#e2e8f0" strokeDasharray="3 3" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: "#64748b", fontSize: 12 }} />
-                  <YAxis
-                    axisLine={false}
-                    tickLine={false}
-                    width={84}
-                    tick={{ fill: "#64748b", fontSize: 12 }}
-                    tickFormatter={(v) => (isWeight ? `${fmtNum(v, 0)} t` : fmtRpCompact(v))}
-                  />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Area
-                    type="monotone"
-                    dataKey="total"
-                    stroke="#0284c7"
-                    strokeWidth={2.5}
-                    fill="url(#bongkarAreaGrad)"
-                    dot={{ r: 3.5, fill: "#ffffff", stroke: "#0284c7", strokeWidth: 2 }}
-                    activeDot={{ r: 5.5, fill: "#0284c7", stroke: "#ffffff", strokeWidth: 2 }}
-                  />
-                </AreaChart>
-              ) : (
-                <ComposedChart data={chartData} margin={{ top: 12, right: 16, left: 10, bottom: 4 }}>
-                  <CartesianGrid vertical={false} stroke="#e2e8f0" strokeDasharray="3 3" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: "#64748b", fontSize: 12 }} />
-                  <YAxis
-                    axisLine={false}
-                    tickLine={false}
-                    width={84}
-                    tick={{ fill: "#64748b", fontSize: 12 }}
-                    tickFormatter={(v) => (isWeight ? `${fmtNum(v, 0)} t` : fmtRpCompact(v))}
-                  />
-                  <Tooltip content={<CustomTooltip />} cursor={{ fill: "rgba(148,163,184,0.1)" }} />
-                  {seriesList.map((s, idx) => (
+              <ComposedChart data={chartData} margin={{ top: 12, right: 16, left: 10, bottom: 4 }}>
+                <defs>
+                  <linearGradient id="bongkarBarGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#2563eb" stopOpacity={0.95} />
+                    <stop offset="100%" stopColor="#60a5fa" stopOpacity={0.78} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid vertical={false} stroke="#e2e8f0" strokeDasharray="3 3" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: "#64748b", fontSize: 12 }} />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  width={84}
+                  tick={{ fill: "#64748b", fontSize: 12 }}
+                  tickFormatter={(v) => (isWeight ? `${fmtNum(v, 0)} t` : fmtRpCompact(v))}
+                />
+                <Tooltip content={<CustomTooltip />} cursor={{ fill: "rgba(148,163,184,0.1)" }} />
+                {seriesMode === "total" ? (
+                  <>
                     <Bar
-                      key={s.key}
-                      dataKey={s.key}
-                      stackId="bongkar"
-                      fill={s.color}
-                      name={s.key}
+                      dataKey="total"
+                      name={isWeight ? "Volume Bongkar (Ton)" : "Omzet Bongkar (Rp)"}
+                      fill="url(#bongkarBarGrad)"
+                      radius={[6, 6, 0, 0]}
                       maxBarSize={44}
-                      radius={idx === seriesList.length - 1 ? [4, 4, 0, 0] : [0, 0, 0, 0]}
                     />
-                  ))}
-                  <Line
-                    type="monotone"
-                    dataKey="total"
-                    stroke="#0f172a"
-                    strokeWidth={1.5}
-                    strokeDasharray="4 4"
-                    dot={false}
-                    name="Total"
-                  />
-                </ComposedChart>
-              )}
+                    <Line
+                      type="monotone"
+                      dataKey="total"
+                      name={`Garis Tren ${groupBy === "harian" ? "Harian" : groupBy === "tahunan" ? "Tahunan" : "Bulanan"}`}
+                      stroke="#f59e0b"
+                      strokeWidth={2.5}
+                      dot={{ r: 3.5, fill: "#ffffff", stroke: "#f59e0b", strokeWidth: 2 }}
+                      activeDot={{ r: 5.5, fill: "#f59e0b", stroke: "#ffffff", strokeWidth: 2 }}
+                    />
+                  </>
+                ) : (
+                  <>
+                    {seriesList.map((s, idx) => (
+                      <Bar
+                        key={s.key}
+                        dataKey={s.key}
+                        stackId="bongkar"
+                        fill={s.color}
+                        name={s.key}
+                        maxBarSize={44}
+                        radius={idx === seriesList.length - 1 ? [4, 4, 0, 0] : [0, 0, 0, 0]}
+                      />
+                    ))}
+                    <Line
+                      type="monotone"
+                      dataKey="total"
+                      stroke="#0f172a"
+                      strokeWidth={1.5}
+                      strokeDasharray="4 4"
+                      dot={false}
+                      name="Total"
+                    />
+                  </>
+                )}
+              </ComposedChart>
             </ResponsiveContainer>
 
             {/* Clean Bottom Legend */}
-            {seriesMode === "top6" && (
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  justifyContent: "center",
-                  gap: "8px 18px",
-                  marginTop: 14,
-                  paddingTop: 12,
-                  borderTop: "1px solid #f1f5f9",
-                }}
-              >
-                {seriesList.map((s) => (
-                  <span
-                    key={s.key}
-                    style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "#334155", fontWeight: 500 }}
-                  >
-                    <span style={{ width: 10, height: 10, borderRadius: 2, background: s.color }} />
-                    {s.key}
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "center",
+                gap: "8px 18px",
+                marginTop: 14,
+                paddingTop: 12,
+                borderTop: "1px solid #f1f5f9",
+              }}
+            >
+              {seriesMode === "total" ? (
+                <>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "#475569", fontWeight: 500 }}>
+                    <span style={{ width: 12, height: 12, borderRadius: 3, background: "#2563eb" }} />
+                    {isWeight ? "Volume Bongkar (Ton)" : "Omzet Bongkar (Rp)"}
                   </span>
-                ))}
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "#475569", fontWeight: 500 }}>
-                  <span style={{ width: 14, borderTop: "2px dashed #0f172a" }} />
-                  Garis Total
-                </span>
-              </div>
-            )}
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "#475569", fontWeight: 500 }}>
+                    <span style={{ width: 14, height: 3, borderRadius: 2, background: "#f59e0b" }} />
+                    Garis Tren {groupBy === "harian" ? "Harian" : groupBy === "tahunan" ? "Tahunan" : "Bulanan"}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {seriesList.map((s) => (
+                    <span
+                      key={s.key}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "#334155", fontWeight: 500 }}
+                    >
+                      <span style={{ width: 10, height: 10, borderRadius: 2, background: s.color }} />
+                      {s.key}
+                    </span>
+                  ))}
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "#475569", fontWeight: 500 }}>
+                    <span style={{ width: 14, borderTop: "2px dashed #0f172a" }} />
+                    Garis Total
+                  </span>
+                </>
+              )}
+            </div>
           </>
         )}
       </div>

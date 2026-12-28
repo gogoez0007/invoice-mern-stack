@@ -6,6 +6,7 @@ import {
   Space,
   Input,
   Select,
+  DatePicker,
   Button,
   Modal,
   Typography,
@@ -36,10 +37,12 @@ import {
 import axios from 'axios';
 import dayjs from 'dayjs';
 import { API_BASE_URL, BASE_URL } from '@/config/serverApiConfig';
+import { leaveApprovalService } from '@/request/leaveApprovalService';
 import storePersist from '@/redux/storePersist';
 import useResponsive from '@/hooks/useResponsive';
+import PageHeaderBanner from '@/components/PageHeaderBanner';
 
-const { Title, Text, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 
 const ATTENDANCE_FILES_BASE_URL = 'https://attendance.delmargroup.co.id';
 
@@ -61,13 +64,13 @@ const getLeaveDocFullUrl = (docPath) => {
 const LEAVE_TYPE_MAP = {
   PLANNED_ABSENCE: { label: 'Izin Terencana', color: 'blue' },
   UNPLANNED_ABSENCE: { label: 'Izin Mendadak', color: 'orange' },
-  LEAVE_WORKPLACE: { label: 'Meninggalkan Kantor (LW)', color: 'geekblue' },
-  LATE_ARRIVAL: { label: 'Datang Terlambat (LA)', color: 'warning' },
-  EARLY_DEPARTURE: { label: 'Pulang Cepat (ED)', color: 'volcano' },
+  LEAVE_WORKPLACE: { label: 'Meninggalkan Kantor', color: 'geekblue' },
+  LATE_ARRIVAL: { label: 'Datang Terlambat', color: 'warning' },
+  EARLY_DEPARTURE: { label: 'Pulang Cepat', color: 'volcano' },
   LATE_ARRIVAL_OFFSITE: { label: 'Terlambat - Dinas Luar', color: 'purple' },
   EARLY_DEPARTURE_OFFSITE: { label: 'Pulang Cepat - Dinas Luar', color: 'purple' },
-  SICK_NO_CERT: { label: 'Sakit (Tanpa Surat Dokter)', color: 'red' },
-  SICK_WITH_CERT: { label: 'Sakit (Ada Surat Dokter)', color: 'magenta' },
+  SICK_NO_CERT: { label: 'Sakit Tanpa Surat Dokter', color: 'red' },
+  SICK_WITH_CERT: { label: 'Sakit dengan Surat Dokter', color: 'magenta' },
 };
 
 function includeToken() {
@@ -89,6 +92,12 @@ export default function LeaveRequestsPage() {
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState(null);
   const [filterStatus, setFilterStatus] = useState(null);
+  const [filterWorkUnitIds, setFilterWorkUnitIds] = useState([]);
+  const [filterEntitasIds, setFilterEntitasIds] = useState([]);
+  const [filterDept, setFilterDept] = useState(null);
+  const [filterDateRange, setFilterDateRange] = useState(null);
+  const [serverStats, setServerStats] = useState({ total: 0, approved: 0, pending: 0, rejected: 0 });
+  const [filterOpts, setFilterOpts] = useState({ work_units: [], entitas: [], departments: [] });
 
   // Detail Modal State
   const [detailModalVisible, setDetailModalVisible] = useState(false);
@@ -148,14 +157,50 @@ export default function LeaveRequestsPage() {
     }
   };
 
-  const fetchLeaveRequests = async (page = 1, pageSize = 15, q = search) => {
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await leaveApprovalService.getFilterOptions();
+        if (mounted && res?.success && res.result) {
+          setFilterOpts({
+            work_units: res.result.work_units || [],
+            entitas: res.result.entitas || [],
+            departments: res.result.departments || [],
+          });
+        }
+      } catch (err) {
+        console.warn('Gagal memuat opsi filter izin:', err);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const fetchLeaveRequests = async (page = 1, pageSize = 15, overrides = {}) => {
     setLoading(true);
     includeToken();
     try {
+      const qVal = overrides.q !== undefined ? overrides.q : search;
+      const typeVal = overrides.type !== undefined ? overrides.type : filterType;
+      const statusVal = overrides.status !== undefined ? overrides.status : filterStatus;
+      const wuVal = overrides.workUnitIds !== undefined ? overrides.workUnitIds : filterWorkUnitIds;
+      const entVal = overrides.entitasIds !== undefined ? overrides.entitasIds : filterEntitasIds;
+      const deptVal = overrides.dept !== undefined ? overrides.dept : filterDept;
+      const rangeVal = overrides.dateRange !== undefined ? overrides.dateRange : filterDateRange;
+
       const params = {
         page,
         items: pageSize,
-        q: q ? q.trim() : undefined,
+        q: qVal ? qVal.trim() : undefined,
+        leave_type: typeVal || undefined,
+        status: statusVal || undefined,
+        work_unit_ids: wuVal && wuVal.length ? wuVal.join(',') : undefined,
+        entitas_ids: entVal && entVal.length ? entVal.join(',') : undefined,
+        department: deptVal || undefined,
+        start_date: rangeVal?.[0] ? rangeVal[0].format('YYYY-MM-DD') : undefined,
+        end_date: rangeVal?.[1] ? rangeVal[1].format('YYYY-MM-DD') : undefined,
         sortBy: 'id',
         sortValue: '2', // Descending
       };
@@ -164,13 +209,17 @@ export default function LeaveRequestsPage() {
       if (res.data?.success) {
         const list = res.data.result || [];
         setData(list);
+        if (res.data.stats) {
+          setServerStats(res.data.stats);
+        }
         setPagination({
           current: page,
           pageSize: pageSize,
-          total: res.data.pagination?.count || list.length,
+          total: res.data.pagination?.count ?? list.length,
         });
       } else {
         setData([]);
+        setServerStats({ total: 0, approved: 0, pending: 0, rejected: 0 });
       }
     } catch (err) {
       console.error('Error fetching leave requests:', err);
@@ -181,32 +230,12 @@ export default function LeaveRequestsPage() {
   };
 
   useEffect(() => {
-    fetchLeaveRequests(1, pagination.pageSize, search);
-  }, []);
+    fetchLeaveRequests(1, pagination.pageSize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterType, filterStatus, filterWorkUnitIds, filterEntitasIds, filterDept, filterDateRange]);
 
-  // Filter client-side untuk status & type
-  const filteredData = useMemo(() => {
-    return data.filter((item) => {
-      const matchType = filterType ? item.leave_type === filterType : true;
-      const statusNormalized = (item.status || 'pending').toLowerCase();
-      const matchStatus = filterStatus ? statusNormalized === filterStatus.toLowerCase() : true;
-      return matchType && matchStatus;
-    });
-  }, [data, filterType, filterStatus]);
-
-  // Statistik ringkasan
-  const stats = useMemo(() => {
-    let approved = 0;
-    let pending = 0;
-    let rejected = 0;
-    data.forEach((r) => {
-      const s = (r.status || 'pending').toLowerCase();
-      if (s === 'approved') approved++;
-      else if (s === 'rejected') rejected++;
-      else pending++;
-    });
-    return { total: pagination.total || data.length, approved, pending, rejected };
-  }, [data, pagination.total]);
+  const filteredData = data;
+  const stats = serverStats;
 
   const handleOpenDetail = (record) => {
     setSelectedLeave(record);
@@ -238,6 +267,13 @@ export default function LeaveRequestsPage() {
       dataIndex: 'full_name',
       key: 'full_name',
       render: (text) => <Text strong>{text || '-'}</Text>,
+    },
+    {
+      title: 'Entitas',
+      dataIndex: 'entitas_name',
+      key: 'entitas_name',
+      width: 110,
+      render: (v) => (v && v !== '-' ? <Tag color="geekblue">{v}</Tag> : '-'),
     },
     {
       title: 'Departemen / Divisi',
@@ -324,89 +360,107 @@ export default function LeaveRequestsPage() {
   ];
 
   return (
-    <div style={{ padding: 16 }}>
-      {/* Header Banner */}
-      <Card
-        className="shadow-sm"
-        style={{
-          marginBottom: 16,
-          borderRadius: 12,
-          background: 'linear-gradient(135deg, #4338CA 0%, #0891B2 100%)',
-          color: '#ffffff',
-        }}
-        bodyStyle={{ padding: 20 }}
-      >
-        <Space direction="vertical" size={4}>
-          <Space align="center" size={10}>
-            <FileProtectOutlined style={{ fontSize: 24, color: '#fff' }} />
-            <Title level={3} style={{ margin: 0, color: '#fff' }}>
-              Daftar Pengajuan Izin Karyawan
-            </Title>
-          </Space>
-          <Text style={{ color: 'rgba(255,255,255,0.85)', fontSize: 13 }}>
-            Monitoring dan riwayat seluruh pengajuan izin, sakit, dan dispensasi kerja karyawan (Hermes HRIS)
-          </Text>
-        </Space>
-      </Card>
+    <div style={{ padding: isMobile ? 12 : 20 }}>
+      <PageHeaderBanner
+        icon={<FileProtectOutlined />}
+        title="Pengajuan Izin"
+        tooltip="Riwayat pengajuan izin, sakit, dan dispensasi kerja karyawan"
+      />
 
       {/* Summary Cards */}
       <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
         <Col xs={12} sm={6}>
-          <Card size="small" style={{ borderRadius: 10, borderLeft: '4px solid #4F46E5' }}>
+          <Card size="small" style={{ borderLeft: '3px solid #339393' }}>
             <Statistic
               title="Total Pengajuan"
               value={stats.total}
-              prefix={<CalendarOutlined style={{ color: '#4F46E5' }} />}
+              prefix={<CalendarOutlined style={{ color: '#339393' }} />}
             />
           </Card>
         </Col>
         <Col xs={12} sm={6}>
-          <Card size="small" style={{ borderRadius: 10, borderLeft: '4px solid #52c41a' }}>
+          <Card size="small" style={{ borderLeft: '3px solid #16a34a' }}>
             <Statistic
-              title="Disetujui (Approved)"
+              title="Disetujui"
               value={stats.approved}
-              prefix={<CheckCircleTwoTone twoToneColor="#52c41a" />}
+              prefix={<CheckCircleTwoTone twoToneColor="#16a34a" />}
             />
           </Card>
         </Col>
         <Col xs={12} sm={6}>
-          <Card size="small" style={{ borderRadius: 10, borderLeft: '4px solid #faad14' }}>
+          <Card size="small" style={{ borderLeft: '3px solid #d97706' }}>
             <Statistic
-              title="Menunggu (Pending)"
+              title="Menunggu"
               value={stats.pending}
-              prefix={<ClockCircleTwoTone twoToneColor="#faad14" />}
+              prefix={<ClockCircleTwoTone twoToneColor="#d97706" />}
             />
           </Card>
         </Col>
         <Col xs={12} sm={6}>
-          <Card size="small" style={{ borderRadius: 10, borderLeft: '4px solid #ff4d4f' }}>
+          <Card size="small" style={{ borderLeft: '3px solid #dc2626' }}>
             <Statistic
-              title="Ditolak (Rejected)"
+              title="Ditolak"
               value={stats.rejected}
-              prefix={<CloseCircleTwoTone twoToneColor="#ff4d4f" />}
+              prefix={<CloseCircleTwoTone twoToneColor="#dc2626" />}
             />
           </Card>
         </Col>
       </Row>
 
       {/* Toolbar & Filter */}
-      <Card className="shadow-sm" style={{ borderRadius: 12, marginBottom: 16 }}>
+      <Card style={{ marginBottom: 16 }}>
         <Space wrap style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16 }}>
           <Space wrap size={10}>
             <Input.Search
-              placeholder="Cari nama karyawan..."
+              placeholder="Cari nama karyawan / alasan..."
               allowClear
               prefix={<SearchOutlined />}
-              style={{ width: isMobile ? '100%' : 260 }}
+              style={{ width: isMobile ? '100%' : 240 }}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
               onSearch={(v) => {
                 setSearch(v);
-                fetchLeaveRequests(1, pagination.pageSize, v);
+                fetchLeaveRequests(1, pagination.pageSize, { q: v });
               }}
             />
             <Select
+              mode="multiple"
               allowClear
-              placeholder="Filter Jenis Izin"
-              style={{ width: isMobile ? '100%' : 220 }}
+              showSearch
+              maxTagCount="responsive"
+              optionFilterProp="label"
+              placeholder="Filter Work Unit"
+              style={{ minWidth: isMobile ? '100%' : 175 }}
+              value={filterWorkUnitIds}
+              onChange={setFilterWorkUnitIds}
+              options={filterOpts.work_units.map((w) => ({ value: w.id, label: w.name }))}
+            />
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              maxTagCount="responsive"
+              optionFilterProp="label"
+              placeholder="Filter Entitas"
+              style={{ minWidth: isMobile ? '100%' : 165 }}
+              value={filterEntitasIds}
+              onChange={setFilterEntitasIds}
+              options={filterOpts.entitas.map((e) => ({ value: e.id, label: e.name }))}
+            />
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Departemen"
+              style={{ width: isMobile ? '100%' : 160 }}
+              value={filterDept}
+              onChange={setFilterDept}
+              options={filterOpts.departments.map((d) => ({ value: d, label: d }))}
+            />
+            <Select
+              allowClear
+              placeholder="Jenis Izin"
+              style={{ width: isMobile ? '100%' : 200 }}
               value={filterType}
               onChange={setFilterType}
               options={Object.entries(LEAVE_TYPE_MAP).map(([val, { label }]) => ({
@@ -416,8 +470,8 @@ export default function LeaveRequestsPage() {
             />
             <Select
               allowClear
-              placeholder="Filter Status"
-              style={{ width: isMobile ? '100%' : 140 }}
+              placeholder="Status"
+              style={{ width: isMobile ? '100%' : 130 }}
               value={filterStatus}
               onChange={setFilterStatus}
               options={[
@@ -426,13 +480,44 @@ export default function LeaveRequestsPage() {
                 { value: 'rejected', label: 'Rejected' },
               ]}
             />
+            <DatePicker.RangePicker
+              value={filterDateRange}
+              onChange={setFilterDateRange}
+              format="DD/MM/YYYY"
+              placeholder={['Tgl Awal', 'Tgl Akhir']}
+              style={{ width: isMobile ? '100%' : 230 }}
+            />
           </Space>
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={() => fetchLeaveRequests(pagination.current, pagination.pageSize, search)}
-          >
-            Refresh
-          </Button>
+          <Space>
+            <Button
+              onClick={() => {
+                setSearch('');
+                setFilterType(null);
+                setFilterStatus(null);
+                setFilterWorkUnitIds([]);
+                setFilterEntitasIds([]);
+                setFilterDept(null);
+                setFilterDateRange(null);
+                fetchLeaveRequests(1, pagination.pageSize, {
+                  q: '',
+                  type: null,
+                  status: null,
+                  workUnitIds: [],
+                  entitasIds: [],
+                  dept: null,
+                  dateRange: null,
+                });
+              }}
+            >
+              Reset
+            </Button>
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={() => fetchLeaveRequests(pagination.current, pagination.pageSize)}
+            >
+              Refresh
+            </Button>
+          </Space>
         </Space>
 
         {/* Tabel Data */}
@@ -450,7 +535,7 @@ export default function LeaveRequestsPage() {
             showSizeChanger: true,
             pageSizeOptions: ['10', '15', '25', '50'],
             showTotal: (total) => `Total ${total} pengajuan izin`,
-            onChange: (p, ps) => fetchLeaveRequests(p, ps, search),
+            onChange: (p, ps) => fetchLeaveRequests(p, ps),
           }}
         />
       </Card>

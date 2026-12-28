@@ -12,6 +12,8 @@ import {
     Modal,
     Descriptions,
     Divider,
+    Select,
+    DatePicker,
 } from "antd"
 import {
     ReloadOutlined,
@@ -40,6 +42,9 @@ export default function DriverLoanIndex() {
     const [rows, setRows] = useState([])
     const [meta, setMeta] = useState({ page: 1, pageSize: 10, total: 0 })
     const [q, setQ] = useState("")
+    const [statusFilter, setStatusFilter] = useState(null)
+    const [companyFilter, setCompanyFilter] = useState(null)
+    const [dateRange, setDateRange] = useState(null)
 
     // ===== DETAIL MODAL =====
     const [openDetail, setOpenDetail] = useState(false)
@@ -110,6 +115,31 @@ export default function DriverLoanIndex() {
     }
 
     // ================= COLUMNS =================
+    const companyOptions = useMemo(() => {
+        const set = new Set(rows.map((r) => r.company_name).filter(Boolean))
+        return Array.from(set).sort().map((c) => ({ label: c, value: c }))
+    }, [rows])
+
+    const filteredRows = useMemo(() => {
+        const kw = q.trim().toLowerCase()
+        return rows.filter((r) => {
+            if (kw) {
+                const hay = [r.loan_number, r.driver_name, r.driver_ktp, r.company_name]
+                    .map((v) => String(v || "").toLowerCase())
+                    .join(" ")
+                if (!hay.includes(kw)) return false
+            }
+            if (statusFilter && String(r.status || "").toLowerCase() !== statusFilter) return false
+            if (companyFilter && r.company_name !== companyFilter) return false
+            if (dateRange && dateRange[0] && dateRange[1]) {
+                const d = r.loan_date ? dayjs(r.loan_date) : null
+                if (!d || !d.isValid()) return false
+                if (d.isBefore(dateRange[0], "day") || d.isAfter(dateRange[1], "day")) return false
+            }
+            return true
+        })
+    }, [rows, q, statusFilter, companyFilter, dateRange])
+
     const columns = useMemo(() => [
         { title: "No", render: (_, __, i) => i + 1, width: 60 },
         {
@@ -177,20 +207,62 @@ export default function DriverLoanIndex() {
 
             {/* TABLE */}
             <Card>
-                <Space style={{ marginBottom: 16 }}>
+                <Space wrap style={{ marginBottom: 16 }}>
                     <Input.Search
                         placeholder="Cari No Pinjaman / NIK / Nama"
+                        allowClear
+                        value={q}
+                        onChange={(e) => setQ(e.target.value)}
                         onSearch={setQ}
-                        style={{ width: 300 }}
+                        style={{ width: 260 }}
                     />
+                    <Select
+                        allowClear
+                        placeholder="Status Pinjaman"
+                        value={statusFilter}
+                        onChange={setStatusFilter}
+                        style={{ width: 150 }}
+                        options={[
+                            { value: "draft", label: "Draft" },
+                            { value: "running", label: "Running" },
+                            { value: "paid", label: "Lunas" },
+                            { value: "rejected", label: "Rejected" },
+                        ]}
+                    />
+                    <Select
+                        allowClear
+                        showSearch
+                        placeholder="Perusahaan"
+                        value={companyFilter}
+                        onChange={setCompanyFilter}
+                        style={{ width: 190 }}
+                        options={companyOptions}
+                    />
+                    <DatePicker.RangePicker
+                        value={dateRange}
+                        onChange={setDateRange}
+                        format="DD/MM/YYYY"
+                        placeholder={["Tgl Awal", "Tgl Akhir"]}
+                    />
+                    <Button
+                        onClick={() => {
+                            setQ("")
+                            setStatusFilter(null)
+                            setCompanyFilter(null)
+                            setDateRange(null)
+                        }}
+                    >
+                        Reset
+                    </Button>
                     <Button icon={<ReloadOutlined />} onClick={fetchData}>Reload</Button>
                 </Space>
 
                 <Table
                     rowKey="loan_id"
                     columns={columns}
-                    dataSource={rows}
+                    dataSource={filteredRows}
                     loading={loading}
+                    pagination={{ pageSize: 10, showSizeChanger: true, showTotal: (t) => `Total ${t} pinjaman` }}
                 />
             </Card>
 

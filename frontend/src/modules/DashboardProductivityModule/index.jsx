@@ -25,14 +25,16 @@ import LineProductivityChart from "./components/LineProductivityChart";
 import PieProductivityChart from "./components/ProductivityPieChartt";
 import { erp } from "@/redux/erp/actions";
 import * as XLSX from "xlsx";
+import { TRADE_API_BASE_URL } from "@/config/serverApiConfig";
+import YearlyExcelExportButton from "@/components/YearlyExcelExportButton";
 
 const { Title, Text } = Typography;
 
 const tableTypes = [
-  { key: "topFrekuensi", title: "Top 5 Frekuensi Tertinggi (Delmar)" },
-  { key: "lowFrekuensi", title: "Top 5 Frekuensi Terendah (Delmar)" },
-  { key: "topVolume", title: "Top 5 Volume Tertinggi (Delmar)" },
-  { key: "lowVolume", title: "Top 5 Volume Terendah (Delmar)" },
+  { key: "topFrekuensi", title: "Top 5 Frekuensi Tertinggi" },
+  { key: "lowFrekuensi", title: "Top 5 Frekuensi Terendah" },
+  { key: "topVolume", title: "Top 5 Volume Tertinggi" },
+  { key: "lowVolume", title: "Top 5 Volume Terendah" },
 ];
 
 const cardStyle = {
@@ -260,6 +262,16 @@ export default function ProductivityIndex() {
             >
               Refresh
             </Button>
+            <YearlyExcelExportButton
+              baseUrl={TRADE_API_BASE_URL}
+              endpoint="summary/productivity/export-yearly"
+              yearsEndpoint="panen/available-years"
+              filePrefix="Laporan_Produktivitas_Truk_Yearly"
+              modalTitle="Download Laporan Produktivitas Truk (Yearly Excel)"
+              description="File Excel berisi Summary & Chart Tahunan/Bulanan, perbandingan armada Delmar Group vs Sewa, detail produktivitas per truk, dan detail trip."
+              defaultYear={periodDate.year()}
+              countLabel="trip"
+            />
           </div>
         </div>
       </Card>

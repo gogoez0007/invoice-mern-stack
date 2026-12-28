@@ -82,7 +82,8 @@ const Review = () => {
 
   useEffect(() => {
     fetchData();
-  }, [filterMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterMode, month, year]);
 
   const getCountByStatus = (status) =>
     data.filter((item) => (item.status || 'Belum Review') === status).length;
@@ -240,13 +241,24 @@ const Review = () => {
       <Card
         title="List Review"
         extra={
-          <Input
-            placeholder="Cari data..."
-            value={searchName}
-            onChange={(e) => setSearchName(e.target.value)}
-            style={{ width: 180 }}
-            prefix={<SearchOutlined style={{ color: '#999' }} />}
-          />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Select
+              allowClear
+              placeholder="Filter Status"
+              value={selectedStatus}
+              onChange={(v) => { setSelectedStatus(v || null); setCurrentPage(1); }}
+              style={{ width: 150 }}
+              options={Object.entries(statusLabels).map(([value, label]) => ({ value, label }))}
+            />
+            <Input
+              placeholder="Cari data..."
+              allowClear
+              value={searchName}
+              onChange={(e) => { setSearchName(e.target.value); setCurrentPage(1); }}
+              style={{ width: 180 }}
+              prefix={<SearchOutlined style={{ color: '#999' }} />}
+            />
+          </div>
         }
         variant="outlined"
         style={{ borderRadius: '10px' }}
@@ -277,13 +289,13 @@ const Review = () => {
 };
 
 const SummaryCard = ({ label, count, color, icon, onClick }) => {
-  const bgColorMap = {
-    default: ['#e0e0e0', '#f7f7f7'],
-    warning: ['#fff4e5', '#fff0b3'],
-    success: ['#d9f7be', '#b7eb8f'],
-    error: ['#ffe7e7', '#ffccc7'],
+  const accentMap = {
+    default: { bg: '#ffffff', bar: '#94a3b8' },
+    warning: { bg: '#ffffff', bar: '#d97706' },
+    success: { bg: '#ffffff', bar: '#16a34a' },
+    error: { bg: '#ffffff', bar: '#dc2626' },
   };
-  const [bg1, bg2] = bgColorMap[color];
+  const { bg, bar } = accentMap[color] || accentMap.default;
 
   return (
     <Col xs={12} md={6}>
@@ -292,8 +304,9 @@ const SummaryCard = ({ label, count, color, icon, onClick }) => {
         style={{
           textAlign: 'center',
           position: 'relative',
-          borderRadius: '12px',
-          background: `linear-gradient(135deg, ${bg1} 0%, ${bg2} 100%)`,
+          borderRadius: 10,
+          background: bg,
+          border: '1px solid #e2e8f0',
           cursor: 'pointer',
         }}
         variant="outlined"
@@ -304,16 +317,9 @@ const SummaryCard = ({ label, count, color, icon, onClick }) => {
             top: 0,
             left: 0,
             height: '100%',
-            width: 10,
-            backgroundColor:
-              color === 'default'
-                ? '#d9d9d9'
-                : color === 'warning'
-                  ? '#faad14'
-                  : color === 'success'
-                    ? '#52c41a'
-                    : '#f5222d',
-            borderRadius: '12px 0 0 12px',
+            width: 4,
+            backgroundColor: bar,
+            borderRadius: '10px 0 0 10px',
           }}
         />
         <div style={{ paddingLeft: 20 }}>

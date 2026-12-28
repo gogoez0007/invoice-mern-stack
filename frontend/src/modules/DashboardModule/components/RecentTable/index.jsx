@@ -20,7 +20,7 @@ const getInitials = (name) => {
   return name.slice(0, 2).toUpperCase();
 };
 
-export default function RecentTable({ entity, entitasIds, dataTableColumns }) {
+export default function RecentTable({ entity, workUnitIds, dataTableColumns }) {
   const [data, setData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -29,8 +29,8 @@ export default function RecentTable({ entity, entitasIds, dataTableColumns }) {
     setIsLoading(true);
 
     const options = {};
-    if (Array.isArray(entitasIds) && entitasIds.length > 0) {
-      options.entitas_ids = entitasIds.join(',');
+    if (Array.isArray(workUnitIds) && workUnitIds.length > 0) {
+      options.work_unit_ids = workUnitIds.join(',');
     }
 
     request
@@ -57,7 +57,7 @@ export default function RecentTable({ entity, entitasIds, dataTableColumns }) {
     return () => {
       isMounted = false;
     };
-  }, [entity, Array.isArray(entitasIds) ? entitasIds.join(',') : '']);
+  }, [entity, Array.isArray(workUnitIds) ? workUnitIds.join(',') : '']);
 
   const dataList = useMemo(() => {
     if (Array.isArray(data)) {

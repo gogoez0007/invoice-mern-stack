@@ -13,6 +13,7 @@ import "dayjs/locale/id"; // <-- locale Indonesia untuk dayjs
 import idID from "antd/locale/id_ID";
 import { API_BASE_URL } from "@/config/serverApiConfig";
 import storePersist from "@/redux/storePersist";
+import PageHeaderBanner from "@/components/PageHeaderBanner";
 
 // ================== KONFIGURASI LOKAL DAY.JS (SIMPLE & STABIL) ==================
 dayjs.extend(updateLocale);
@@ -276,16 +277,11 @@ export default function HolidayCalendarYear() {
     return (
         <ConfigProvider locale={antdLocaleWithFullWeekdays}>
             <>
-                <Card
-                    style={{ marginBottom: 16, borderRadius: 12, background: "linear-gradient(135deg, #1677ff 0%, #00b96b 100%)", color: "#fff", boxShadow: '0 8px 24px rgba(0,0,0,0.1)' }}
-                    bodyStyle={{ padding: "16px 24px" }}
-                >
-                    <Space style={{ width: "100%", justifyContent: "space-between" }} align="center">
-                        <Space>
-                            <CalendarOutlined style={{ fontSize: 24 }} />
-                            <Title level={4} style={{ margin: 0, color: "#fff" }}>Manage Hari Libur</Title>
-                        </Space>
-                        <Space>
+                <PageHeaderBanner
+                    icon={<CalendarOutlined />}
+                    title="Hari Libur"
+                    extra={
+                        <>
                             <DatePicker
                                 picker="month"
                                 allowClear={false}
@@ -295,13 +291,13 @@ export default function HolidayCalendarYear() {
                                 style={{ width: 180 }}
                             />
                             <Tooltip title="Muat Ulang Data">
-                                <Button ghost icon={<ReloadOutlined />} onClick={fetchYear} loading={loading} />
+                                <Button icon={<ReloadOutlined />} onClick={fetchYear} loading={loading} />
                             </Tooltip>
-                        </Space>
-                    </Space>
-                </Card>
+                        </>
+                    }
+                />
 
-                <Card style={{ borderRadius: 12, boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
+                <Card>
                     <Spin spinning={loading} tip="Memuat kalender…">
                         <Calendar
                             mode="month"
@@ -324,7 +320,7 @@ export default function HolidayCalendarYear() {
                     </Spin>
                 </Card>
 
-                <Card style={{ borderRadius: 12, marginTop: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
+                <Card style={{ marginTop: 16 }}>
                     <Space align="center" style={{ width: "100%", justifyContent: "space-between", marginBottom: 16 }}>
                         <Space wrap>
                             <Title level={5} style={{ margin: 0 }}>Daftar Libur Tahun {currentYear}</Title>
@@ -347,7 +343,7 @@ export default function HolidayCalendarYear() {
                         <Form.Item label="Nama" name="nama" rules={[{ required: true, message: "Nama libur wajib diisi" }]}>
                             <Input placeholder="Contoh: Hari Kemerdekaan RI" />
                         </Form.Item>
-                        <Form.Item label="Keterangan (Opsional)" name="keterangan">
+                        <Form.Item label="Keterangan" name="keterangan">
                             <Input.TextArea rows={2} placeholder="Keterangan tambahan jika ada" />
                         </Form.Item>
                         <Space>

@@ -26,8 +26,9 @@ import {
 import dayjs from 'dayjs';
 import useResponsive from '@/hooks/useResponsive';
 import { tradeRequest } from '@/request/tradeClient';
+import PageHeaderBanner from '@/components/PageHeaderBanner';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 export default function PerusahaanPage() {
   const { isMobile } = useResponsive();
@@ -143,10 +144,10 @@ export default function PerusahaanPage() {
       render: (_, __, i) => (pagination.current - 1) * pagination.pageSize + i + 1,
     },
     {
-      title: 'Nama Perusahaan (PT/Legal)',
+      title: 'Nama Perusahaan',
       dataIndex: 'nama',
       key: 'nama',
-      render: (text) => <Text strong style={{ color: '#1E40AF', fontSize: 14 }}>{text}</Text>,
+      render: (text) => <Text strong style={{ color: '#0f172a', fontSize: 13.5 }}>{text}</Text>,
     },
     {
       title: 'Alamat',
@@ -220,33 +221,11 @@ export default function PerusahaanPage() {
   ];
 
   return (
-    <div style={{ padding: 16 }}>
-      {/* Banner Card */}
-      <Card
-        className="shadow-sm"
-        style={{
-          marginBottom: 16,
-          borderRadius: 12,
-          background: 'linear-gradient(135deg, #1E3A8A 0%, #3B82F6 100%)',
-          color: '#ffffff',
-        }}
-        bodyStyle={{ padding: 20 }}
-      >
-        <Space direction="vertical" size={4}>
-          <Space align="center" size={10}>
-            <ShopOutlined style={{ fontSize: 24, color: '#fff' }} />
-            <Title level={3} style={{ margin: 0, color: '#fff' }}>
-              Master Perusahaan (PT / Legal Entity)
-            </Title>
-          </Space>
-          <Text style={{ color: 'rgba(255,255,255,0.85)', fontSize: 13 }}>
-            Kelola data legalitas perusahaan, alamat kantor pusat, telepon, dan kontak resmi organisasi
-          </Text>
-        </Space>
-      </Card>
+    <div style={{ padding: isMobile ? 12 : 20 }}>
+      <PageHeaderBanner icon={<ShopOutlined />} title="Master Perusahaan" />
 
       {/* Main Table Card */}
-      <Card className="shadow-sm" style={{ borderRadius: 12 }}>
+      <Card>
         <Space wrap style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16 }}>
           <Space wrap size={10}>
             <Input.Search
@@ -266,12 +245,7 @@ export default function PerusahaanPage() {
               Refresh
             </Button>
           </Space>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            style={{ background: '#1E3A8A', borderColor: '#1E3A8A' }}
-            onClick={handleOpenCreate}
-          >
+          <Button type="primary" icon={<PlusOutlined />} onClick={handleOpenCreate}>
             Tambah Perusahaan
           </Button>
         </Space>
@@ -298,7 +272,7 @@ export default function PerusahaanPage() {
       <Modal
         title={
           <Space>
-            <ShopOutlined style={{ color: '#1E3A8A' }} />
+            <ShopOutlined style={{ color: '#339393' }} />
             <span>{editingItem ? 'Edit Data Perusahaan' : 'Tambah Perusahaan Baru'}</span>
           </Space>
         }
@@ -313,7 +287,7 @@ export default function PerusahaanPage() {
         <Form form={form} layout="vertical" onFinish={handleSubmit} style={{ marginTop: 12 }}>
           <Form.Item
             name="nama"
-            label="Nama Perusahaan (PT)"
+            label="Nama Perusahaan"
             rules={[{ required: true, message: 'Nama perusahaan wajib diisi!' }]}
           >
             <Input placeholder="Contoh: PT. Delta Marine Group" />

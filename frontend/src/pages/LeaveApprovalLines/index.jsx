@@ -23,6 +23,7 @@ import {
   Alert,
   Spin,
 } from 'antd';
+import PageHeaderBanner from '@/components/PageHeaderBanner';
 import {
   BranchesOutlined,
   PlusOutlined,
@@ -93,88 +94,114 @@ export default function LeaveApprovalLinesPage() {
   const [allEmployees, setAllEmployees] = useState([]);
   const [loadingAllEmployees, setLoadingAllEmployees] = useState(false);
   const [allEmpSearch, setAllEmpSearch] = useState('');
+  const [filterWorkUnit, setFilterWorkUnit] = useState('all');
   const [filterEntitas, setFilterEntitas] = useState('all');
+  const [filterDept, setFilterDept] = useState('all');
+  const [filterStepCount, setFilterStepCount] = useState('all');
   const [filterRule, setFilterRule] = useState('all');
+  const [lineStatusFilter, setLineStatusFilter] = useState('all');
+  const [lineApproverTypeFilter, setLineApproverTypeFilter] = useState('all');
+  const [lineWorkUnitFilter, setLineWorkUnitFilter] = useState('all');
 
   // 5. Feature: Tab Rule Global (Default Fallback) -> Jogi & Christianus
   const [fallbackData, setFallbackData] = useState({ rule: null, employees: [], total_fallback_employees: 0 });
   const [loadingFallback, setLoadingFallback] = useState(false);
   const [fallbackSearch, setFallbackSearch] = useState('');
+  const [fallbackFilterWorkUnit, setFallbackFilterWorkUnit] = useState('all');
   const [fallbackFilterEntitas, setFallbackFilterEntitas] = useState('all');
+  const [fallbackFilterDept, setFallbackFilterDept] = useState('all');
   const [isFallbackModalOpen, setIsFallbackModalOpen] = useState(false);
   const [fallbackForm] = Form.useForm();
   const [savingFallback, setSavingFallback] = useState(false);
   const fallbackApp1IsExternal = Form.useWatch('app1_is_external', fallbackForm);
   const fallbackApp2IsExternal = Form.useWatch('app2_is_external', fallbackForm);
 
-  // 5. Feature: Org Structure & Entity-Department-Position Scope State
-  const [orgStructure, setOrgStructure] = useState({ entities: [], all_departments: [], all_positions: [] });
+  // 5. Feature: Org Structure & Work Unit (+ optional Entitas sub-filter) - Department - Position Scope State
+  const [orgStructure, setOrgStructure] = useState({ work_units: [], entities: [], all_departments: [], all_positions: [] });
   const [loadingOrg, setLoadingOrg] = useState(false);
-  const [selectedEntityNames, setSelectedEntityNames] = useState([]);
-  const [activeModalEntityTab, setActiveModalEntityTab] = useState('');
-  const [entityScopeMap, setEntityScopeMap] = useState({});
+  const [selectedWorkUnitNames, setSelectedWorkUnitNames] = useState([]);
+  const [activeModalWorkUnitTab, setActiveModalWorkUnitTab] = useState('');
+  const [workUnitScopeMap, setWorkUnitScopeMap] = useState({});
 
-  // Mini Help Tool: Pencarian info Entitas, Departemen, dan Posisi Karyawan
+  // Mini Help Tool: Pencarian info Work Unit, Entitas, Departemen, dan Posisi Karyawan
   const [selectedHelpEmployeeId, setSelectedHelpEmployeeId] = useState(null);
 
-  // Flatten seluruh karyawan dari semua entitas untuk Mini Help Tool
+  // Flatten seluruh karyawan dari semua Work Unit untuk Mini Help Tool
   const allOrgEmployees = useMemo(() => {
-    if (!orgStructure.entities) return [];
+    const sourceUnits = (orgStructure.work_units && orgStructure.work_units.length > 0)
+      ? orgStructure.work_units
+      : [];
     const list = [];
-    orgStructure.entities.forEach((ent) => {
-      (ent.employees || []).forEach((emp) => {
-        list.push({
-          ...emp,
-          entitas_name: ent.name,
-          entitas_company: ent.company_name || ent.name,
-          searchKey: `${emp.name || ''} ${emp.nik || ''} ${ent.name} ${emp.department || ''} ${emp.position || ''}`.toLowerCase(),
+    if (sourceUnits.length > 0) {
+      sourceUnits.forEach((wu) => {
+        (wu.employees || []).forEach((emp) => {
+          list.push({
+            ...emp,
+            work_unit_id: emp.work_unit_id ?? wu.id,
+            work_unit_name: emp.work_unit_name || wu.name,
+            entitas_name: emp.entitas_name || 'Tanpa Entitas',
+            searchKey: `${emp.name || ''} ${emp.nik || ''} ${wu.name} ${emp.entitas_name || ''} ${emp.department || ''} ${emp.position || ''}`.toLowerCase(),
+          });
         });
       });
-    });
+    } else {
+      (orgStructure.entities || []).forEach((ent) => {
+        (ent.employees || []).forEach((emp) => {
+          list.push({
+            ...emp,
+            work_unit_name: emp.work_unit_name || 'Other',
+            entitas_name: ent.name,
+            searchKey: `${emp.name || ''} ${emp.nik || ''} ${ent.name} ${emp.department || ''} ${emp.position || ''}`.toLowerCase(),
+          });
+        });
+      });
+    }
     return list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  }, [orgStructure.entities]);
+  }, [orgStructure.work_units, orgStructure.entities]);
 
   const selectedHelpEmployee = useMemo(() => {
     if (!selectedHelpEmployeeId) return null;
-    return allOrgEmployees.find((e) => `${e.entitas_name}_${e.id}` === selectedHelpEmployeeId) || null;
+    return allOrgEmployees.find((e) => `${e.work_unit_name}_${e.id}` === selectedHelpEmployeeId) || null;
   }, [allOrgEmployees, selectedHelpEmployeeId]);
 
   const handleApplyEmployeeToScope = (emp) => {
     if (!emp) return;
-    const entName = emp.entitas_name;
+    const wuName = emp.work_unit_name || 'Other';
     const dept = emp.department || '(Tanpa Departemen)';
-    const pos = emp.position || '(Tanpa Jabatan)';
+    const pos = emp.position || '(Tanpa Posisi)';
 
-    // 1. Pastikan entitas masuk selectedEntityNames
-    setSelectedEntityNames((prev) => {
-      if (prev.includes(entName)) return prev;
-      return [...prev, entName];
+    // 1. Pastikan Work Unit masuk selectedWorkUnitNames
+    setSelectedWorkUnitNames((prev) => {
+      if (prev.includes(wuName)) return prev;
+      return [...prev, wuName];
     });
 
-    // 2. Perbarui entityScopeMap
-    setEntityScopeMap((prev) => {
+    // 2. Perbarui workUnitScopeMap (murni Work Unit -> Dept -> Posisi)
+    setWorkUnitScopeMap((prev) => {
       const nextMap = { ...prev };
-      const entData = (orgStructure.entities || []).find((e) => e.name === entName);
-      const existing = nextMap[entName] || {
-        departments: entData ? [...entData.departments] : [],
-        positions: entData ? [...entData.positions] : [],
+      const wuData = (orgStructure.work_units || []).find((w) => w.name === wuName);
+      const existing = nextMap[wuName] || {
+        work_unit_id: emp.work_unit_id ?? wuData?.id ?? null,
+        departments: [dept],
+        positions: [pos],
         excluded_employee_ids: [],
       };
 
-      const nextDepts = existing.departments.includes(dept)
+      const nextDepts = (existing.departments || []).includes(dept)
         ? existing.departments
-        : [...existing.departments, dept];
+        : [...(existing.departments || []), dept];
 
-      const nextPositions = existing.positions.includes(pos)
+      const nextPositions = (existing.positions || []).includes(pos)
         ? existing.positions
-        : [...existing.positions, pos];
+        : [...(existing.positions || []), pos];
 
       // Hapus dari excluded jika sebelumnya pernah dikecualikan
       const nextExcluded = (existing.excluded_employee_ids || []).filter(
         (id) => String(id) !== String(emp.id)
       );
 
-      nextMap[entName] = {
+      nextMap[wuName] = {
+        work_unit_id: existing.work_unit_id ?? wuData?.id ?? null,
         departments: nextDepts,
         positions: nextPositions,
         excluded_employee_ids: nextExcluded,
@@ -182,15 +209,15 @@ export default function LeaveApprovalLinesPage() {
       return nextMap;
     });
 
-    // 3. Pindahkan tab aktif ke entitas tersebut
-    setActiveModalEntityTab(entName);
+    // 3. Pindahkan tab aktif ke Work Unit tersebut
+    setActiveModalWorkUnitTab(wuName);
 
     message.success(
-      `Berhasil! ${emp.name} (Entitas: ${entName}, Dept: ${dept}, Jabatan: ${pos}) telah diterapkan ke filter cakupan alur.`
+      `Berhasil! ${emp.name} (${wuName}) telah diterapkan ke filter cakupan alur.`
     );
   };
 
-  // Fetch Org Structure (Entitas, Depts, Positions, Employees)
+  // Fetch Org Structure (Work Units, Entitas, Depts, Positions, Employees)
   const fetchOrgStructure = async () => {
     setLoadingOrg(true);
     try {
@@ -205,16 +232,17 @@ export default function LeaveApprovalLinesPage() {
     }
   };
 
-  const handleEntitySelectionChange = (newSelected) => {
-    setSelectedEntityNames(newSelected);
-    setEntityScopeMap((prev) => {
+  const handleWorkUnitSelectionChange = (newSelected) => {
+    setSelectedWorkUnitNames(newSelected);
+    setWorkUnitScopeMap((prev) => {
       const nextMap = { ...prev };
-      newSelected.forEach((entName) => {
-        if (!nextMap[entName]) {
-          const entData = orgStructure.entities?.find((e) => e.name === entName);
-          nextMap[entName] = {
-            departments: entData ? [...entData.departments] : [],
-            positions: entData ? [...entData.positions] : [],
+      newSelected.forEach((wuName) => {
+        if (!nextMap[wuName]) {
+          const wuData = orgStructure.work_units?.find((w) => w.name === wuName);
+          nextMap[wuName] = {
+            work_unit_id: wuData?.id ?? null,
+            departments: wuData ? [...wuData.departments] : [],
+            positions: wuData ? [...wuData.positions] : [],
             excluded_employee_ids: [],
           };
         }
@@ -227,50 +255,49 @@ export default function LeaveApprovalLinesPage() {
       return nextMap;
     });
 
-    if (newSelected.length > 0 && !newSelected.includes(activeModalEntityTab)) {
-      setActiveModalEntityTab(newSelected[0]);
+    if (newSelected.length > 0 && !newSelected.includes(activeModalWorkUnitTab)) {
+      setActiveModalWorkUnitTab(newSelected[0]);
     }
   };
 
-  const handleSelectAllEntities = () => {
-    if (!orgStructure.entities) return;
-    const allNames = orgStructure.entities.map((e) => e.name);
-    handleEntitySelectionChange(allNames);
+  const handleSelectAllWorkUnits = () => {
+    if (!orgStructure.work_units) return;
+    handleWorkUnitSelectionChange(orgStructure.work_units.map((w) => w.name));
   };
 
-  const handleClearAllEntities = () => {
-    handleEntitySelectionChange([]);
+  const handleClearAllWorkUnits = () => {
+    handleWorkUnitSelectionChange([]);
   };
 
-  const handleDepartmentsChange = (entName, newDepts) => {
-    setEntityScopeMap((prev) => ({
+  const handleDepartmentsChange = (wuName, newDepts) => {
+    setWorkUnitScopeMap((prev) => ({
       ...prev,
-      [entName]: {
-        ...(prev[entName] || {}),
+      [wuName]: {
+        ...(prev[wuName] || {}),
         departments: newDepts,
       },
     }));
   };
 
-  const handlePositionsChange = (entName, newPositions) => {
-    setEntityScopeMap((prev) => ({
+  const handlePositionsChange = (wuName, newPositions) => {
+    setWorkUnitScopeMap((prev) => ({
       ...prev,
-      [entName]: {
-        ...(prev[entName] || {}),
+      [wuName]: {
+        ...(prev[wuName] || {}),
         positions: newPositions,
       },
     }));
   };
 
   // Exclude / Remove specific employee from rule
-  const handleExcludeEmployee = (entName, empId) => {
-    setEntityScopeMap((prev) => {
-      const current = prev[entName] || { departments: [], positions: [], excluded_employee_ids: [] };
+  const handleExcludeEmployee = (wuName, empId) => {
+    setWorkUnitScopeMap((prev) => {
+      const current = prev[wuName] || { departments: [], positions: [], excluded_employee_ids: [] };
       const currentExcluded = current.excluded_employee_ids || [];
       if (currentExcluded.includes(empId)) return prev;
       return {
         ...prev,
-        [entName]: {
+        [wuName]: {
           ...current,
           excluded_employee_ids: [...currentExcluded, empId],
         },
@@ -279,13 +306,13 @@ export default function LeaveApprovalLinesPage() {
   };
 
   // Restore excluded employee back into rule
-  const handleRestoreEmployee = (entName, empId) => {
-    setEntityScopeMap((prev) => {
-      const current = prev[entName] || { departments: [], positions: [], excluded_employee_ids: [] };
+  const handleRestoreEmployee = (wuName, empId) => {
+    setWorkUnitScopeMap((prev) => {
+      const current = prev[wuName] || { departments: [], positions: [], excluded_employee_ids: [] };
       const currentExcluded = current.excluded_employee_ids || [];
       return {
         ...prev,
-        [entName]: {
+        [wuName]: {
           ...current,
           excluded_employee_ids: currentExcluded.filter((id) => id !== empId),
         },
@@ -293,12 +320,12 @@ export default function LeaveApprovalLinesPage() {
     });
   };
 
-  const handleExcludedSelectChange = (entName, selectedIds) => {
-    setEntityScopeMap((prev) => {
-      const current = prev[entName] || { departments: [], positions: [], excluded_employee_ids: [] };
+  const handleExcludedSelectChange = (wuName, selectedIds) => {
+    setWorkUnitScopeMap((prev) => {
+      const current = prev[wuName] || { entitas_names: [], departments: [], positions: [], excluded_employee_ids: [] };
       return {
         ...prev,
-        [entName]: {
+        [wuName]: {
           ...current,
           excluded_employee_ids: selectedIds || [],
         },
@@ -306,65 +333,69 @@ export default function LeaveApprovalLinesPage() {
     });
   };
 
-  const handleSelectAllDeptsForEntity = (entName) => {
-    const entData = orgStructure.entities?.find((e) => e.name === entName);
-    if (entData) {
-      handleDepartmentsChange(entName, [...entData.departments]);
+  const handleSelectAllDeptsForWorkUnit = (wuName) => {
+    const wuData = orgStructure.work_units?.find((w) => w.name === wuName);
+    if (wuData) {
+      handleDepartmentsChange(wuName, [...wuData.departments]);
     }
   };
 
-  const handleClearAllDeptsForEntity = (entName) => {
-    handleDepartmentsChange(entName, []);
+  const handleClearAllDeptsForWorkUnit = (wuName) => {
+    handleDepartmentsChange(wuName, []);
   };
 
-  const handleSelectAllPositionsForEntity = (entName) => {
-    const entData = orgStructure.entities?.find((e) => e.name === entName);
-    if (entData) {
-      handlePositionsChange(entName, [...entData.positions]);
+  const handleSelectAllPositionsForWorkUnit = (wuName) => {
+    const wuData = orgStructure.work_units?.find((w) => w.name === wuName);
+    if (wuData) {
+      handlePositionsChange(wuName, [...wuData.positions]);
     }
   };
 
-  const handleClearAllPositionsForEntity = (entName) => {
-    handlePositionsChange(entName, []);
+  const handleClearAllPositionsForWorkUnit = (wuName) => {
+    handlePositionsChange(wuName, []);
   };
 
-  // Karyawan di entitas yang cocok dengan kriteria dan TIDAK dikecualikan
-  const getMatchedEmployeesForEntity = (entName) => {
-    const entData = orgStructure.entities?.find((e) => e.name === entName);
-    if (!entData) return [];
-    const scope = entityScopeMap[entName];
+  // Karyawan di Work Unit yang cocok dengan Dept, Posisi, dan TIDAK dikecualikan
+  const getMatchedEmployeesForWorkUnit = (wuName) => {
+    const wuData = orgStructure.work_units?.find((w) => w.name === wuName);
+    if (!wuData) return [];
+    const scope = workUnitScopeMap[wuName];
     if (!scope) return [];
     const depts = scope.departments || [];
     const posList = scope.positions || [];
     const excluded = scope.excluded_employee_ids || [];
 
-    return (entData.employees || []).filter((emp) => {
+    return (wuData.employees || []).filter((emp) => {
       if (excluded.includes(emp.id)) return false;
       const empDept = emp.department || '(Tanpa Departemen)';
       const empPos = emp.position || '(Tanpa Posisi)';
-      const deptMatches = depts.length === 0 || depts.includes(empDept);
-      const posMatches = posList.length === 0 || posList.includes(empPos);
+      let effectiveDept = empDept;
+      if (empDept.toLowerCase() === empPos.toLowerCase() && !depts.some((d) => d.toLowerCase() === empDept.toLowerCase())) {
+        effectiveDept = '(Tanpa Departemen)';
+      }
+      const deptMatches = depts.length === 0 || depts.includes('(Semua Departemen)') || depts.some((d) => d.toLowerCase() === effectiveDept.toLowerCase());
+      const posMatches = posList.length === 0 || posList.includes('(Semua Posisi)') || posList.some((p) => p.toLowerCase() === empPos.toLowerCase());
       return deptMatches && posMatches;
     });
   };
 
-  // Karyawan di entitas yang secara eksplisit dikecualikan
-  const getExcludedEmployeesForEntity = (entName) => {
-    const entData = orgStructure.entities?.find((e) => e.name === entName);
-    if (!entData) return [];
-    const scope = entityScopeMap[entName];
+  // Karyawan di Work Unit yang secara eksplisit dikecualikan
+  const getExcludedEmployeesForWorkUnit = (wuName) => {
+    const wuData = orgStructure.work_units?.find((w) => w.name === wuName);
+    if (!wuData) return [];
+    const scope = workUnitScopeMap[wuName];
     if (!scope) return [];
     const excluded = scope.excluded_employee_ids || [];
-    return (entData.employees || []).filter((emp) => excluded.includes(emp.id));
+    return (wuData.employees || []).filter((emp) => excluded.includes(emp.id));
   };
 
   const totalModalMatchedEmployees = useMemo(() => {
     let total = 0;
-    selectedEntityNames.forEach((entName) => {
-      total += getMatchedEmployeesForEntity(entName).length;
+    selectedWorkUnitNames.forEach((wuName) => {
+      total += getMatchedEmployeesForWorkUnit(wuName).length;
     });
     return total;
-  }, [selectedEntityNames, entityScopeMap, orgStructure]);
+  }, [selectedWorkUnitNames, workUnitScopeMap, orgStructure]);
 
   // Fetch Global Fallback Rule & Employees
   const fetchGlobalFallback = async () => {
@@ -588,9 +619,9 @@ export default function LeaveApprovalLinesPage() {
   const handleOpenCreate = () => {
     setModalMode('create');
     setEditingRecord(null);
-    setSelectedEntityNames([]);
-    setEntityScopeMap({});
-    setActiveModalEntityTab('');
+    setSelectedWorkUnitNames([]);
+    setWorkUnitScopeMap({});
+    setActiveModalWorkUnitTab('');
     setSelectedHelpEmployeeId(null);
     form.resetFields();
     form.setFieldsValue({
@@ -612,19 +643,26 @@ export default function LeaveApprovalLinesPage() {
     setSelectedHelpEmployeeId(null);
     form.resetFields();
 
-    let initialEntities = [];
+    let initialWUs = [];
     let initialScopeMap = {};
 
     if (record.scope_config) {
       try {
         const parsed = typeof record.scope_config === 'string' ? JSON.parse(record.scope_config) : record.scope_config;
-        if (parsed.entities && Array.isArray(parsed.entities)) {
-          initialEntities = parsed.entities.map((e) => e.entitas_name);
-          parsed.entities.forEach((e) => {
-            initialScopeMap[e.entitas_name] = {
-              departments: e.departments || [],
-              positions: e.positions || [],
-              excluded_employee_ids: e.excluded_employee_ids || [],
+        if (Array.isArray(parsed.work_units) && parsed.work_units.length > 0) {
+          parsed.work_units.forEach((w) => {
+            // Resolve by work_unit_id first so renaming a Work Unit never breaks modal binding
+            const liveWu = (orgStructure.work_units || []).find(
+              (wu) => w.work_unit_id != null && Number(wu.id) === Number(w.work_unit_id)
+            );
+            const resolvedName = liveWu?.name || w.work_unit_name;
+            if (!resolvedName) return;
+            if (!initialWUs.includes(resolvedName)) initialWUs.push(resolvedName);
+            initialScopeMap[resolvedName] = {
+              work_unit_id: liveWu?.id ?? w.work_unit_id ?? null,
+              departments: w.departments || [],
+              positions: w.positions || [],
+              excluded_employee_ids: w.excluded_employee_ids || [],
             };
           });
         }
@@ -634,71 +672,50 @@ export default function LeaveApprovalLinesPage() {
     }
 
     // Fallback cerdas jika data lama belum memiliki scope_config
-    if (initialEntities.length === 0) {
+    if (initialWUs.length === 0) {
       const rawKeywords = (record.department || record.position || '')
         .split(',')
         .map((s) => s.trim().toLowerCase())
         .filter(Boolean);
 
-      const ruleEntName = (record.entitas_name || '').toLowerCase();
-      const isGeneral = !ruleEntName || ruleEntName.includes('general') || ruleEntName.includes('semua');
-
-      (orgStructure.entities || []).forEach((ent) => {
-        // Jika entitas spesifik, hanya periksa entitas tersebut
-        if (!isGeneral && !ruleEntName.includes(ent.name.toLowerCase())) {
-          return;
-        }
-
-        // Cari departemen yang cocok dengan kata kunci
-        const matchedDepts = (ent.departments || []).filter((dept) => {
+      (orgStructure.work_units || []).forEach((wu) => {
+        const matchedDepts = (wu.departments || []).filter((dept) => {
           const dLower = dept.toLowerCase();
           return rawKeywords.some((kw) => dLower.includes(kw) || kw.includes(dLower));
         });
-
-        // Cari posisi yang cocok dengan kata kunci
-        const matchedPositions = (ent.positions || []).filter((pos) => {
+        const matchedPositions = (wu.positions || []).filter((pos) => {
           const pLower = pos.toLowerCase();
           return rawKeywords.some((kw) => pLower.includes(kw) || kw.includes(pLower));
         });
-
-        // Cek apakah ada karyawan di entitas ini yang cocok dengan kata kunci
-        const hasMatchingEmployees = (ent.employees || []).some((emp) => {
-          const comb = `${emp.name} ${emp.position} ${emp.department}`.toLowerCase();
-          return rawKeywords.some((kw) => comb.includes(kw));
-        });
-
-        if (matchedPositions.length > 0 || matchedDepts.length > 0 || hasMatchingEmployees) {
-          initialEntities.push(ent.name);
-          initialScopeMap[ent.name] = {
-            departments: matchedDepts.length > 0 ? matchedDepts : (ent.departments ? [...ent.departments] : []),
-            positions: matchedPositions.length > 0 ? matchedPositions : (ent.positions ? [...ent.positions] : []),
+        if (matchedPositions.length > 0 || matchedDepts.length > 0) {
+          initialWUs.push(wu.name);
+          initialScopeMap[wu.name] = {
+            work_unit_id: wu.id,
+            departments: matchedDepts.length > 0 ? matchedDepts : [...(wu.departments || [])],
+            positions: matchedPositions.length > 0 ? matchedPositions : [...(wu.positions || [])],
             excluded_employee_ids: [],
           };
         }
       });
 
-      // Jika masih belum ada entitas terdeteksi, ambil entitas yang ada di nama entitas atau semua entitas
-      if (initialEntities.length === 0) {
-        if (!isGeneral) {
-          initialEntities = ruleEntName.split(',').map((s) => s.trim()).filter(Boolean);
-        } else {
-          initialEntities = (orgStructure.entities || []).map((e) => e.name);
-        }
-        initialEntities.forEach((eName) => {
-          const entData = orgStructure.entities?.find((e) => e.name === eName);
-          initialScopeMap[eName] = {
-            departments: entData ? [...entData.departments] : [],
-            positions: entData ? [...entData.positions] : [],
+      if (initialWUs.length === 0) {
+        initialWUs = (orgStructure.work_units || []).map((w) => w.name);
+        initialWUs.forEach((wName) => {
+          const wuData = orgStructure.work_units?.find((w) => w.name === wName);
+          initialScopeMap[wName] = {
+            work_unit_id: wuData?.id ?? null,
+            departments: wuData ? [...wuData.departments] : [],
+            positions: wuData ? [...wuData.positions] : [],
             excluded_employee_ids: [],
           };
         });
       }
     }
 
-    setSelectedEntityNames(initialEntities);
-    setEntityScopeMap(initialScopeMap);
-    if (initialEntities.length > 0) {
-      setActiveModalEntityTab(initialEntities[0]);
+    setSelectedWorkUnitNames(initialWUs);
+    setWorkUnitScopeMap(initialScopeMap);
+    if (initialWUs.length > 0) {
+      setActiveModalWorkUnitTab(initialWUs[0]);
     }
 
     form.setFieldsValue({
@@ -711,8 +728,8 @@ export default function LeaveApprovalLinesPage() {
   };
 
   const handleSave = async (values) => {
-    if (selectedEntityNames.length === 0) {
-      message.error('Silakan pilih minimal 1 entitas cakupan untuk alur approval ini.');
+    if (selectedWorkUnitNames.length === 0) {
+      message.error('Silakan pilih minimal 1 Work Unit cakupan untuk alur approval ini.');
       return;
     }
 
@@ -727,27 +744,31 @@ export default function LeaveApprovalLinesPage() {
       );
       const cleanApp2Name = (!values.app2_name || values.app2_name.trim() === '' || values.app2_name.trim() === '-' || isSame) ? null : values.app2_name.trim();
 
-      const scope_config = {
-        entities: selectedEntityNames.map((entName) => ({
-          entitas_name: entName,
-          departments: entityScopeMap[entName]?.departments || [],
-          positions: entityScopeMap[entName]?.positions || [],
-          excluded_employee_ids: entityScopeMap[entName]?.excluded_employee_ids || [],
-        })),
-      };
+      const work_units = selectedWorkUnitNames.map((wuName) => {
+        const wuData = (orgStructure.work_units || []).find((w) => w.name === wuName);
+        const sc = workUnitScopeMap[wuName] || {};
+        return {
+          work_unit_id: sc.work_unit_id ?? wuData?.id ?? null,
+          work_unit_name: wuName,
+          departments: sc.departments || [],
+          positions: sc.positions || [],
+          excluded_employee_ids: sc.excluded_employee_ids || [],
+        };
+      });
 
-      // Summary label posisi & departemen untuk tampilan ringkas tabel
+      const scope_config = { work_units };
+
+      // Summary label posisi untuk tampilan ringkas tabel
       const allSelectedPositions = [];
-      selectedEntityNames.forEach((entName) => {
-        const pos = entityScopeMap[entName]?.positions || [];
-        allSelectedPositions.push(...pos);
+      work_units.forEach((wu) => {
+        allSelectedPositions.push(...(wu.positions || []));
       });
       const uniquePositions = Array.from(new Set(allSelectedPositions.filter((p) => p && p !== '(Semua Posisi)')));
       const summaryDepartment = uniquePositions.length > 0 ? uniquePositions.join(', ') : values.position;
 
       const payload = {
         ...values,
-        entitas_name: selectedEntityNames.length > 0 ? selectedEntityNames.join(', ') : (values.entitas_name || 'General (Semua Entitas)'),
+        work_unit_id: work_units.length === 1 ? (work_units[0].work_unit_id || null) : null,
         department: summaryDepartment,
         scope_config,
         app_source: activeTab === 'all_employees' ? 'hermes360' : activeTab,
@@ -869,7 +890,7 @@ export default function LeaveApprovalLinesPage() {
             📁 {text}
           </div>
           <Tag color="cyan" style={{ fontSize: 11, whiteSpace: 'normal', height: 'auto', padding: '1px 6px' }}>
-            {record.entitas_name || 'General (Semua Entitas)'}
+            {record.work_unit_names || 'Semua Work Unit'}
           </Tag>
         </div>
       ),
@@ -940,7 +961,7 @@ export default function LeaveApprovalLinesPage() {
       render: (_, record) => renderApprover(record.app1_name, record.app1_email, record.app1_is_external),
     },
     {
-      title: 'APP 2 (Opsional)',
+      title: 'APP 2',
       dataIndex: 'app2_name',
       key: 'app2_name',
       width: 190,
@@ -1043,7 +1064,7 @@ export default function LeaveApprovalLinesPage() {
       render: (_, record) => renderApprover(record.app1_name, record.app1_email, record.app1_is_external),
     },
     {
-      title: 'APP 2 (Opsional)',
+      title: 'APP 2',
       dataIndex: 'app2_name',
       key: 'app2_name',
       width: 210,
@@ -1117,13 +1138,63 @@ export default function LeaveApprovalLinesPage() {
     });
   }, [ruleEmployees, ruleEmpSearch]);
 
+  // Filtered lines for Tab 1 / Tab 4
+  const filteredLines = useMemo(() => {
+    return lines.filter((l) => {
+      if (lineStatusFilter === 'active' && !l.is_active) return false;
+      if (lineStatusFilter === 'inactive' && l.is_active) return false;
+      if (lineApproverTypeFilter === 'external' && !l.app1_is_external && !l.app2_is_external) return false;
+      if (lineApproverTypeFilter === 'internal' && (l.app1_is_external || l.app2_is_external)) return false;
+      if (lineWorkUnitFilter !== 'all') {
+        let matched = false;
+        if (l.scope_config) {
+          try {
+            const sc = typeof l.scope_config === 'string' ? JSON.parse(l.scope_config) : l.scope_config;
+            if (Array.isArray(sc?.work_units)) {
+              matched = sc.work_units.some((w) => String(w.work_unit_name || '').trim() === lineWorkUnitFilter);
+            }
+          } catch (_) {}
+        }
+        if (!matched) return false;
+      }
+      return true;
+    });
+  }, [lines, lineStatusFilter, lineApproverTypeFilter, lineWorkUnitFilter]);
+
+  const uniqueLineWorkUnits = useMemo(() => {
+    const set = new Set();
+    lines.forEach((l) => {
+      if (l.scope_config) {
+        try {
+          const sc = typeof l.scope_config === 'string' ? JSON.parse(l.scope_config) : l.scope_config;
+          if (Array.isArray(sc?.work_units)) {
+            sc.work_units.forEach((w) => w.work_unit_name && set.add(String(w.work_unit_name).trim()));
+          }
+        } catch (_) {}
+      }
+    });
+    (orgStructure.work_units || []).forEach((w) => w.name && set.add(String(w.name).trim()));
+    return Array.from(set).sort();
+  }, [lines, orgStructure.work_units]);
+
   // Filtered employees for Tab 3 (Semua Line Approval Karyawan)
   const filteredAllEmployees = useMemo(() => {
     return allEmployees.filter((e) => {
-      // Filter Entitas
-      if (filterEntitas !== 'all' && e.entitas_name !== filterEntitas) {
+      // Filter Work Unit (RBAC)
+      if (filterWorkUnit !== 'all' && (e.work_unit_name || 'Other') !== filterWorkUnit) {
         return false;
       }
+      // Filter Entitas (HR / Pembebanan Gaji)
+      if (filterEntitas !== 'all' && (e.entitas_name || 'General') !== filterEntitas) {
+        return false;
+      }
+      // Filter Departemen
+      if (filterDept !== 'all' && (e.department || '-') !== filterDept) {
+        return false;
+      }
+      // Filter Tahap Approval
+      if (filterStepCount === '1' && !e.is_single_step) return false;
+      if (filterStepCount === '2' && e.is_single_step) return false;
       // Filter Rule
       if (filterRule !== 'all' && String(e.rule_id) !== String(filterRule)) {
         return false;
@@ -1131,18 +1202,34 @@ export default function LeaveApprovalLinesPage() {
       // Search
       if (allEmpSearch && allEmpSearch.trim()) {
         const q = allEmpSearch.trim().toLowerCase();
-        const searchable = `${e.name} ${e.nik || ''} ${e.position || ''} ${e.department || ''} ${e.entitas_name || ''} ${e.rule_name || ''}`.toLowerCase();
+        const searchable = `${e.name} ${e.nik || ''} ${e.position || ''} ${e.department || ''} ${e.entitas_name || ''} ${e.work_unit_name || ''} ${e.rule_name || ''}`.toLowerCase();
         return searchable.includes(q);
       }
       return true;
     });
-  }, [allEmployees, allEmpSearch, filterEntitas, filterRule]);
+  }, [allEmployees, allEmpSearch, filterWorkUnit, filterEntitas, filterDept, filterStepCount, filterRule]);
 
-  // Unique Entitas list for Tab 3 dropdown
-  const uniqueEntities = useMemo(() => {
+  // Unique Work Unit, Entitas, Departemen list for Tab 3 dropdown
+  const uniqueWorkUnits = useMemo(() => {
     const set = new Set();
     allEmployees.forEach((e) => {
-      if (e.entitas_name) set.add(e.entitas_name);
+      set.add(e.work_unit_name || 'Other');
+    });
+    return Array.from(set).sort();
+  }, [allEmployees]);
+
+  const uniqueEntitasList = useMemo(() => {
+    const set = new Set();
+    allEmployees.forEach((e) => {
+      set.add(e.entitas_name || 'General');
+    });
+    return Array.from(set).sort();
+  }, [allEmployees]);
+
+  const uniqueDeptList = useMemo(() => {
+    const set = new Set();
+    allEmployees.forEach((e) => {
+      if (e.department) set.add(e.department);
     });
     return Array.from(set).sort();
   }, [allEmployees]);
@@ -1182,23 +1269,45 @@ export default function LeaveApprovalLinesPage() {
   const filteredFallbackEmployees = useMemo(() => {
     const list = fallbackData.employees || [];
     return list.filter((e) => {
-      if (fallbackFilterEntitas !== 'all' && e.entitas_name !== fallbackFilterEntitas) {
+      if (fallbackFilterWorkUnit !== 'all' && (e.work_unit_name || 'Other') !== fallbackFilterWorkUnit) {
+        return false;
+      }
+      if (fallbackFilterEntitas !== 'all' && (e.entitas_name || 'General') !== fallbackFilterEntitas) {
+        return false;
+      }
+      if (fallbackFilterDept !== 'all' && (e.department || '-') !== fallbackFilterDept) {
         return false;
       }
       if (fallbackSearch && fallbackSearch.trim()) {
         const q = fallbackSearch.trim().toLowerCase();
-        const searchable = `${e.name} ${e.nik || ''} ${e.position || ''} ${e.department || ''} ${e.entitas_name || ''}`.toLowerCase();
+        const searchable = `${e.name} ${e.nik || ''} ${e.position || ''} ${e.department || ''} ${e.entitas_name || ''} ${e.work_unit_name || ''}`.toLowerCase();
         return searchable.includes(q);
       }
       return true;
     });
-  }, [fallbackData.employees, fallbackSearch, fallbackFilterEntitas]);
+  }, [fallbackData.employees, fallbackSearch, fallbackFilterWorkUnit, fallbackFilterEntitas, fallbackFilterDept]);
 
-  // Unique Entitas list for Fallback tab dropdown
-  const uniqueFallbackEntities = useMemo(() => {
+  // Unique Work Unit, Entitas, Dept list for Fallback tab dropdown
+  const uniqueFallbackWorkUnits = useMemo(() => {
     const set = new Set();
     (fallbackData.employees || []).forEach((e) => {
-      if (e.entitas_name) set.add(e.entitas_name);
+      set.add(e.work_unit_name || 'Other');
+    });
+    return Array.from(set).sort();
+  }, [fallbackData.employees]);
+
+  const uniqueFallbackEntitas = useMemo(() => {
+    const set = new Set();
+    (fallbackData.employees || []).forEach((e) => {
+      set.add(e.entitas_name || 'General');
+    });
+    return Array.from(set).sort();
+  }, [fallbackData.employees]);
+
+  const uniqueFallbackDepts = useMemo(() => {
+    const set = new Set();
+    (fallbackData.employees || []).forEach((e) => {
+      if (e.department) set.add(e.department);
     });
     return Array.from(set).sort();
   }, [fallbackData.employees]);
@@ -1242,108 +1351,59 @@ export default function LeaveApprovalLinesPage() {
   }, [lines]);
 
   return (
-    <div style={{ padding: isMobile ? 12 : 24, maxWidth: 1400, margin: '0 auto' }}>
-      {/* Header Banner */}
-      <Card
-        className="shadow-sm"
-        style={{
-          marginBottom: 20,
-          borderRadius: 14,
-          background: 'linear-gradient(135deg, #0e3a64 0%, #1e5a96 50%, #0284c7 100%)',
-          color: '#ffffff',
-          border: 'none',
-        }}
-      >
-        <Row justify="space-between" align="middle" gutter={[16, 16]}>
-          <Col xs={24} md={16}>
-            <Space align="center" size={14}>
-              <div
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  padding: 12,
-                  borderRadius: 12,
-                  display: 'flex',
-                  alignItems: 'center',
-                }}
-              >
-                <BranchesOutlined style={{ fontSize: 28, color: '#ffffff' }} />
-              </div>
-              <div>
-                <Title level={3} style={{ color: '#ffffff', margin: 0, fontWeight: 700 }}>
-                  Line Approval Izin & Dokumen
-                </Title>
-                <Text style={{ color: '#e0f2fe', fontSize: 13 }}>
-                  Manajemen dan konfigurasi alur persetujuan permohonan izin karyawan.
-                </Text>
-              </div>
-            </Space>
-          </Col>
-          <Col xs={24} md={8} style={{ textAlign: isMobile ? 'left' : 'right' }}>
-            <Space>
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={() => {
-                  if (activeTab === 'all_employees') fetchAllEmployees();
-                  else if (activeTab === 'global_fallback') fetchGlobalFallback();
-                  else fetchLines();
-                }}
-                loading={loading || loadingAllEmployees || loadingFallback}
-                style={{ borderRadius: 8 }}
-              >
-                Refresh
+    <div style={{ padding: isMobile ? 12 : 20, maxWidth: 1400, margin: '0 auto' }}>
+      <PageHeaderBanner
+        icon={<BranchesOutlined />}
+        title="Line Approval Izin"
+        tooltip="Konfigurasi alur persetujuan permohonan izin karyawan"
+        extra={
+          <>
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={() => {
+                if (activeTab === 'all_employees') fetchAllEmployees();
+                else if (activeTab === 'global_fallback') fetchGlobalFallback();
+                else fetchLines();
+              }}
+              loading={loading || loadingAllEmployees || loadingFallback}
+            >
+              Refresh
+            </Button>
+            {(activeTab === 'hermes360' || activeTab === 'integrated_apps') && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={handleOpenCreate}>
+                Tambah Alur Approval
               </Button>
-              {(activeTab === 'hermes360' || activeTab === 'integrated_apps') && (
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={handleOpenCreate}
-                  style={{
-                    background: '#16a34a',
-                    borderColor: '#16a34a',
-                    borderRadius: 8,
-                    fontWeight: 600,
-                  }}
-                >
-                  Tambah Alur Approval
-                </Button>
-              )}
-              {activeTab === 'global_fallback' && (
-                <Button
-                  type="primary"
-                  icon={<CheckOutlined />}
-                  loading={savingFallback}
-                  onClick={() => fallbackForm.submit()}
-                  style={{
-                    background: '#d97706',
-                    borderColor: '#d97706',
-                    borderRadius: 8,
-                    fontWeight: 600,
-                  }}
-                >
-                  Simpan Alur Global
-                </Button>
-              )}
-            </Space>
-          </Col>
-        </Row>
-      </Card>
+            )}
+            {activeTab === 'global_fallback' && (
+              <Button
+                type="primary"
+                icon={<CheckOutlined />}
+                loading={savingFallback}
+                onClick={() => fallbackForm.submit()}
+              >
+                Simpan Alur Global
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* Stats Cards */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
+      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={24} sm={8}>
-          <Card bordered={false} className="shadow-sm" style={{ borderRadius: 10 }}>
+          <Card size="small">
             <Statistic
-              title={<Text type="secondary">Total Grup Approval</Text>}
+              title="Total Grup Approval"
               value={stats.total}
-              prefix={<ApartmentOutlined style={{ color: '#0284c7' }} />}
+              prefix={<ApartmentOutlined style={{ color: '#339393' }} />}
               valueStyle={{ fontWeight: 700, color: '#0f172a' }}
             />
           </Card>
         </Col>
         <Col xs={24} sm={8}>
-          <Card bordered={false} className="shadow-sm" style={{ borderRadius: 10 }}>
+          <Card size="small">
             <Statistic
-              title={<Text type="secondary">Status Aktif</Text>}
+              title="Status Aktif"
               value={stats.activeCount}
               prefix={<CheckCircleOutlined style={{ color: '#16a34a' }} />}
               valueStyle={{ fontWeight: 700, color: '#16a34a' }}
@@ -1351,9 +1411,9 @@ export default function LeaveApprovalLinesPage() {
           </Card>
         </Col>
         <Col xs={24} sm={8}>
-          <Card bordered={false} className="shadow-sm" style={{ borderRadius: 10 }}>
+          <Card size="small">
             <Statistic
-              title={<Text type="secondary">Karyawan Global Fallback</Text>}
+              title="Karyawan Global Fallback"
               value={fallbackData.employees.length}
               prefix={<BranchesOutlined style={{ color: '#d97706' }} />}
               valueStyle={{ fontWeight: 700, color: '#d97706' }}
@@ -1391,7 +1451,7 @@ export default function LeaveApprovalLinesPage() {
               label: (
                 <Space>
                   <BranchesOutlined style={{ color: '#d97706' }} />
-                  <span>Alur Global (Fallback)</span>
+                  <span>Alur Global</span>
                   {fallbackData.employees.length > 0 && (
                     <Badge count={fallbackData.employees.length} overflowCount={999} style={{ backgroundColor: '#d97706' }} />
                   )}
@@ -1426,28 +1486,55 @@ export default function LeaveApprovalLinesPage() {
         {(activeTab === 'hermes360' || activeTab === 'integrated_apps') && (
           <>
             {/* Toolbar Filter */}
-            <Row justify="space-between" align="middle" style={{ marginBottom: 16, marginTop: 8 }} gutter={[12, 12]}>
-              <Col xs={24} sm={12} md={8}>
+            <Space wrap style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16, marginTop: 8 }}>
+              <Space wrap size={10}>
                 <Input
                   placeholder="Cari alur approval..."
                   prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   allowClear
-                  style={{ borderRadius: 8 }}
+                  style={{ width: 220, borderRadius: 8 }}
                 />
-              </Col>
-              <Col xs={24} sm={12} style={{ textAlign: isMobile ? 'left' : 'right' }}>
-                <Text type="secondary" style={{ fontSize: 13 }}>
-                  Menampilkan {lines.length} alur approval
-                </Text>
-              </Col>
-            </Row>
+                <Select
+                  value={lineWorkUnitFilter}
+                  onChange={setLineWorkUnitFilter}
+                  style={{ width: 175 }}
+                  options={[
+                    { value: 'all', label: 'Semua Work Unit' },
+                    ...uniqueLineWorkUnits.map((w) => ({ value: w, label: w })),
+                  ]}
+                />
+                <Select
+                  value={lineStatusFilter}
+                  onChange={setLineStatusFilter}
+                  style={{ width: 140 }}
+                  options={[
+                    { value: 'all', label: 'Semua Status' },
+                    { value: 'active', label: 'Aktif' },
+                    { value: 'inactive', label: 'Nonaktif' },
+                  ]}
+                />
+                <Select
+                  value={lineApproverTypeFilter}
+                  onChange={setLineApproverTypeFilter}
+                  style={{ width: 170 }}
+                  options={[
+                    { value: 'all', label: 'Semua Tipe Approver' },
+                    { value: 'internal', label: 'Internal Saja' },
+                    { value: 'external', label: 'Ada Eksternal' },
+                  ]}
+                />
+              </Space>
+              <Text type="secondary" style={{ fontSize: 13 }}>
+                Menampilkan {filteredLines.length} dari {lines.length} alur approval
+              </Text>
+            </Space>
 
             {/* Rules Table */}
             <Table
               columns={activeTab === 'hermes360' ? hermesColumns : integratedColumns}
-              dataSource={lines}
+              dataSource={filteredLines}
               rowKey="id"
               loading={loading}
               pagination={false}
@@ -1477,7 +1564,7 @@ export default function LeaveApprovalLinesPage() {
                   <BranchesOutlined style={{ fontSize: 24, color: '#d97706' }} />
                   <div>
                     <Text strong style={{ fontSize: 16, color: '#92400e', display: 'block' }}>
-                      Konfigurasi Alur Persetujuan Global (Fallback)
+                      Konfigurasi Alur Persetujuan Global
                     </Text>
                     <Text type="secondary" style={{ fontSize: 13, color: '#b45309' }}>
                       Pilih approver langsung di bawah ini. Alur ini berlaku otomatis bagi karyawan yang tidak terpetakan ke alur khusus unit.
@@ -1540,7 +1627,7 @@ export default function LeaveApprovalLinesPage() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                         <Text strong style={{ color: '#0284c7', fontSize: 14 }}>
                           <IdcardOutlined style={{ marginRight: 6 }} />
-                          Approver 1 (APP 1)
+                          Approver 1
                         </Text>
                         <Form.Item name="app1_is_external" valuePropName="checked" noStyle>
                           <Switch
@@ -1555,7 +1642,7 @@ export default function LeaveApprovalLinesPage() {
 
                       {!fallbackApp1IsExternal ? (
                         <>
-                          <Form.Item label="Pilih User Internal (Hermes360)" required style={{ marginBottom: 10 }}>
+                          <Form.Item label="Pilih User Internal" required style={{ marginBottom: 10 }}>
                             <Select
                               showSearch
                               placeholder="Ketik nama atau jabatan user..."
@@ -1670,7 +1757,7 @@ export default function LeaveApprovalLinesPage() {
 
                       {!fallbackApp2IsExternal ? (
                         <>
-                          <Form.Item label="Pilih User Internal (Hermes360)" style={{ marginBottom: 10 }}>
+                          <Form.Item label="Pilih User Internal" style={{ marginBottom: 10 }}>
                             <Select
                               showSearch
                               allowClear
@@ -1743,43 +1830,59 @@ export default function LeaveApprovalLinesPage() {
             </Card>
 
             {/* Toolbar Filter Karyawan Fallback */}
-            <Row gutter={[12, 12]} align="middle" style={{ marginBottom: 16 }}>
-              <Col xs={24} sm={12} md={10}>
+            <Space wrap style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16 }}>
+              <Space wrap size={10}>
                 <Input
                   placeholder="Cari karyawan..."
                   prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
                   value={fallbackSearch}
                   onChange={(e) => setFallbackSearch(e.target.value)}
                   allowClear
-                  style={{ borderRadius: 8 }}
+                  style={{ width: 210, borderRadius: 8 }}
                 />
-              </Col>
-              <Col xs={24} sm={6} md={6}>
+                <Select
+                  value={fallbackFilterWorkUnit}
+                  onChange={setFallbackFilterWorkUnit}
+                  style={{ width: 170 }}
+                  options={[
+                    { value: 'all', label: 'Semua Work Unit' },
+                    ...uniqueFallbackWorkUnits.map((w) => ({ value: w, label: w })),
+                  ]}
+                />
                 <Select
                   value={fallbackFilterEntitas}
                   onChange={setFallbackFilterEntitas}
-                  style={{ width: '100%', borderRadius: 8 }}
+                  style={{ width: 160 }}
                   options={[
                     { value: 'all', label: 'Semua Entitas' },
-                    ...uniqueFallbackEntities.map((e) => ({ value: e, label: e })),
+                    ...uniqueFallbackEntitas.map((ent) => ({ value: ent, label: ent })),
                   ]}
                 />
-              </Col>
-              <Col xs={24} md={8} style={{ textAlign: isMobile ? 'left' : 'right' }}>
-                <Space>
-                  <Tag color="gold" style={{ fontSize: 12, padding: '4px 10px', borderRadius: 6 }}>
-                    {filteredFallbackEmployees.length} Karyawan
-                  </Tag>
-                  <Button
-                    icon={<DownloadOutlined />}
-                    onClick={handleExportFallbackCSV}
-                    style={{ borderRadius: 8, borderColor: '#d97706', color: '#d97706' }}
-                  >
-                    Export CSV
-                  </Button>
-                </Space>
-              </Col>
-            </Row>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  value={fallbackFilterDept}
+                  onChange={setFallbackFilterDept}
+                  style={{ width: 170 }}
+                  options={[
+                    { value: 'all', label: 'Semua Departemen' },
+                    ...uniqueFallbackDepts.map((d) => ({ value: d, label: d })),
+                  ]}
+                />
+              </Space>
+              <Space>
+                <Tag color="gold" style={{ fontSize: 12, padding: '4px 10px', borderRadius: 6 }}>
+                  {filteredFallbackEmployees.length} Karyawan
+                </Tag>
+                <Button
+                  icon={<DownloadOutlined />}
+                  onClick={handleExportFallbackCSV}
+                  style={{ borderRadius: 8, borderColor: '#d97706', color: '#d97706' }}
+                >
+                  Export CSV
+                </Button>
+              </Space>
+            </Space>
 
             {/* Table of Fallback Employees */}
             <Table
@@ -1867,49 +1970,73 @@ export default function LeaveApprovalLinesPage() {
         {activeTab === 'all_employees' && (
           <div>
             {/* Filter Bar */}
-            <Row gutter={[12, 12]} align="middle" style={{ marginBottom: 16, marginTop: 8 }}>
-              <Col xs={24} sm={12} md={8}>
+            <Space wrap style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16, marginTop: 8 }}>
+              <Space wrap size={10}>
                 <Input
                   placeholder="Cari karyawan..."
                   prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
                   value={allEmpSearch}
                   onChange={(e) => setAllEmpSearch(e.target.value)}
                   allowClear
-                  style={{ borderRadius: 8 }}
+                  style={{ width: 210, borderRadius: 8 }}
                 />
-              </Col>
-              <Col xs={24} sm={6} md={5}>
+                <Select
+                  value={filterWorkUnit}
+                  onChange={setFilterWorkUnit}
+                  style={{ width: 165 }}
+                  options={[
+                    { value: 'all', label: 'Semua Work Unit' },
+                    ...uniqueWorkUnits.map((w) => ({ value: w, label: w })),
+                  ]}
+                />
                 <Select
                   value={filterEntitas}
                   onChange={setFilterEntitas}
-                  style={{ width: '100%', borderRadius: 8 }}
+                  style={{ width: 155 }}
                   options={[
                     { value: 'all', label: 'Semua Entitas' },
-                    ...uniqueEntities.map((e) => ({ value: e, label: e })),
+                    ...uniqueEntitasList.map((ent) => ({ value: ent, label: ent })),
                   ]}
                 />
-              </Col>
-              <Col xs={24} sm={6} md={6}>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  value={filterDept}
+                  onChange={setFilterDept}
+                  style={{ width: 165 }}
+                  options={[
+                    { value: 'all', label: 'Semua Departemen' },
+                    ...uniqueDeptList.map((d) => ({ value: d, label: d })),
+                  ]}
+                />
                 <Select
                   value={filterRule}
                   onChange={setFilterRule}
-                  style={{ width: '100%', borderRadius: 8 }}
+                  style={{ width: 185 }}
                   options={[
                     { value: 'all', label: 'Semua Alur' },
                     ...lines.map((r) => ({ value: String(r.id), label: r.position })),
                   ]}
                 />
-              </Col>
-              <Col xs={24} md={5} style={{ textAlign: isMobile ? 'left' : 'right' }}>
-                <Button
-                  icon={<DownloadOutlined />}
-                  onClick={handleExportCSV}
-                  style={{ borderRadius: 8, borderColor: '#16a34a', color: '#16a34a' }}
-                >
-                  Export CSV
-                </Button>
-              </Col>
-            </Row>
+                <Select
+                  value={filterStepCount}
+                  onChange={setFilterStepCount}
+                  style={{ width: 135 }}
+                  options={[
+                    { value: 'all', label: 'Semua Tahap' },
+                    { value: '1', label: '1 Tahap' },
+                    { value: '2', label: '2 Tahap' },
+                  ]}
+                />
+              </Space>
+              <Button
+                icon={<DownloadOutlined />}
+                onClick={handleExportCSV}
+                style={{ borderRadius: 8, borderColor: '#16a34a', color: '#16a34a' }}
+              >
+                Export CSV
+              </Button>
+            </Space>
 
             <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <Tag color="green" style={{ fontSize: 12, padding: '3px 10px', borderRadius: 6 }}>
@@ -2066,7 +2193,7 @@ export default function LeaveApprovalLinesPage() {
                     {selectedRuleRecord.position}
                   </div>
                   <Tag color="cyan" style={{ marginTop: 4 }}>
-                    {selectedRuleRecord.entitas_name || 'Semua Entitas'}
+                    {selectedRuleRecord.work_unit_names || 'Semua Work Unit'}
                   </Tag>
                 </Col>
                 <Col xs={24} sm={12}>
@@ -2164,9 +2291,9 @@ export default function LeaveApprovalLinesPage() {
                   align: 'center',
                   render: (_, r) =>
                     r.is_single_step ? (
-                      <Tag color="cyan">1 Tahap (APP 1)</Tag>
+                      <Tag color="cyan">1 Tahap</Tag>
                     ) : (
-                      <Tag color="purple">2 Tahap (APP 1 & 2)</Tag>
+                      <Tag color="purple">2 Tahap</Tag>
                     ),
                 },
               ]}
@@ -2218,7 +2345,7 @@ export default function LeaveApprovalLinesPage() {
           {/* BARIS 2: KETERANGAN & STATUS ALUR */}
           <Row gutter={16} align="middle" style={{ marginBottom: 16 }}>
             <Col xs={24} sm={18}>
-              <Form.Item name="notes" label="Keterangan (Opsional)" style={{ marginBottom: 0 }}>
+              <Form.Item name="notes" label="Keterangan" style={{ marginBottom: 0 }}>
                 <Input placeholder="Keterangan alur..." />
               </Form.Item>
             </Col>
@@ -2344,7 +2471,7 @@ export default function LeaveApprovalLinesPage() {
                   <Space size={6}>
                     <Text strong style={{ color: '#0284c7', fontSize: 13.5 }}>
                       <IdcardOutlined style={{ marginRight: 6 }} />
-                      Approver 2 (Opsional)
+                      Approver 2
                     </Text>
                     <Button
                       size="small"
@@ -2375,7 +2502,7 @@ export default function LeaveApprovalLinesPage() {
 
                 {!app2IsExternal ? (
                   <>
-                    <Form.Item label="Pilih User Internal (Opsional)" style={{ marginBottom: 8 }}>
+                    <Form.Item label="Pilih User Internal" style={{ marginBottom: 8 }}>
                       <Select
                         showSearch
                         allowClear
@@ -2431,7 +2558,7 @@ export default function LeaveApprovalLinesPage() {
                     </Form.Item>
                     <Form.Item
                       name="app2_email"
-                      label="Email Approver (Opsional)"
+                      label="Email Approver"
                       rules={[{ type: 'email', message: 'Format email tidak valid' }]}
                       style={{ marginBottom: 0 }}
                     >
@@ -2455,8 +2582,15 @@ export default function LeaveApprovalLinesPage() {
                 </Form.Item>
               </Col>
               <Col xs={24} sm={12}>
-                <Form.Item name="entitas_name" label="Entitas">
-                  <Input placeholder="Nama entitas" />
+                <Form.Item name="work_unit_id" label="Work Unit">
+                  <Select
+                    allowClear
+                    placeholder="Pilih Work Unit"
+                    options={(orgStructure.work_units || []).map((w) => ({
+                      value: w.id,
+                      label: w.name,
+                    }))}
+                  />
                 </Form.Item>
               </Col>
             </Row>
@@ -2505,7 +2639,7 @@ export default function LeaveApprovalLinesPage() {
               }}
               style={{ width: '100%' }}
               options={allOrgEmployees.map((emp) => ({
-                value: `${emp.entitas_name}_${emp.id}`,
+                value: `${emp.work_unit_name}_${emp.id}`,
                 searchKey: emp.searchKey,
                 label: (
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
@@ -2514,6 +2648,7 @@ export default function LeaveApprovalLinesPage() {
                       <span style={{ color: '#64748b', fontSize: 11 }}>({emp.nik || '-'})</span>
                     </span>
                     <Space size={4}>
+                      <Tag color="teal" style={{ fontSize: 10, margin: 0 }}>{emp.work_unit_name}</Tag>
                       <Tag color="blue" style={{ fontSize: 10, margin: 0 }}>{emp.entitas_name}</Tag>
                       <Tag color="cyan" style={{ fontSize: 10, margin: 0 }}>{emp.department || '-'}</Tag>
                       <Tag color="purple" style={{ fontSize: 10, margin: 0 }}>{emp.position || '-'}</Tag>
@@ -2549,6 +2684,10 @@ export default function LeaveApprovalLinesPage() {
                   </div>
                   <Space size={8} wrap>
                     <div>
+                      <Text type="secondary" style={{ fontSize: 11, marginRight: 4 }}>Work Unit:</Text>
+                      <Tag color="cyan" style={{ fontWeight: 600 }}>{selectedHelpEmployee.work_unit_name}</Tag>
+                    </div>
+                    <div>
                       <Text type="secondary" style={{ fontSize: 11, marginRight: 4 }}>Entitas:</Text>
                       <Tag color="blue" style={{ fontWeight: 600 }}>{selectedHelpEmployee.entitas_name}</Tag>
                     </div>
@@ -2568,8 +2707,8 @@ export default function LeaveApprovalLinesPage() {
                   icon={<PlusCircleOutlined />}
                   onClick={() => handleApplyEmployeeToScope(selectedHelpEmployee)}
                   style={{
-                    background: '#0284c7',
-                    borderColor: '#0284c7',
+                    background: '#339393',
+                    borderColor: '#339393',
                     fontWeight: 600,
                     borderRadius: 6,
                   }}
@@ -2580,7 +2719,7 @@ export default function LeaveApprovalLinesPage() {
             )}
           </Card>
 
-          {/* 1. SELEKSI ENTITAS */}
+          {/* 1. SELEKSI WORK UNIT (RBAC & Cakupan Utama) */}
           <Card
             size="small"
             style={{
@@ -2592,20 +2731,20 @@ export default function LeaveApprovalLinesPage() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <Space>
-                <ApartmentOutlined style={{ color: '#0284c7', fontSize: 16 }} />
+                <ApartmentOutlined style={{ color: '#339393', fontSize: 16 }} />
                 <Text strong style={{ fontSize: 13.5, color: '#1e293b' }}>
-                  1. Cakupan Entitas
+                  1. Cakupan Work Unit
                 </Text>
-                {selectedEntityNames.length > 0 && (
-                  <Tag color="blue">{selectedEntityNames.length} Entitas</Tag>
+                {selectedWorkUnitNames.length > 0 && (
+                  <Tag color="cyan">{selectedWorkUnitNames.length} Work Unit</Tag>
                 )}
               </Space>
               <Space size="small">
                 <Button
                   size="small"
                   type="link"
-                  onClick={handleSelectAllEntities}
-                  style={{ fontSize: 12, padding: '0 4px' }}
+                  onClick={handleSelectAllWorkUnits}
+                  style={{ fontSize: 12, padding: '0 4px', color: '#339393' }}
                 >
                   Pilih Semua
                 </Button>
@@ -2614,7 +2753,7 @@ export default function LeaveApprovalLinesPage() {
                   size="small"
                   type="link"
                   danger
-                  onClick={handleClearAllEntities}
+                  onClick={handleClearAllWorkUnits}
                   style={{ fontSize: 12, padding: '0 4px' }}
                 >
                   Reset
@@ -2624,42 +2763,42 @@ export default function LeaveApprovalLinesPage() {
 
             <Select
               mode="multiple"
-              placeholder="Pilih entitas..."
-              value={selectedEntityNames}
-              onChange={handleEntitySelectionChange}
+              placeholder="Pilih Work Unit..."
+              value={selectedWorkUnitNames}
+              onChange={handleWorkUnitSelectionChange}
               style={{ width: '100%' }}
-              options={(orgStructure.entities || []).map((e) => ({
-                value: e.name,
-                label: `${e.name} (${e.employee_count} Karyawan)`,
+              options={(orgStructure.work_units || []).map((w) => ({
+                value: w.name,
+                label: `${w.name} (${w.employee_count} Karyawan)`,
               }))}
             />
 
-            {selectedEntityNames.length === 0 && (
+            {selectedWorkUnitNames.length === 0 && (
               <Alert
                 type="info"
                 showIcon
                 style={{ marginTop: 10, fontSize: 12 }}
-                message="Pilih minimal satu entitas untuk menentukan departemen dan posisi."
+                message="Pilih minimal satu Work Unit untuk menentukan departemen dan posisi."
               />
             )}
           </Card>
 
-          {/* 2. DYNAMIC TABS PER ENTITAS */}
-          {selectedEntityNames.length > 0 && (
+          {/* 2. DYNAMIC TABS PER WORK UNIT */}
+          {selectedWorkUnitNames.length > 0 && (
             <Card
               size="small"
               style={{
                 background: '#ffffff',
-                border: '1px solid #0284c7',
+                border: '1px solid #339393',
                 borderRadius: 10,
                 marginBottom: 16,
-                boxShadow: '0 2px 8px rgba(2, 132, 199, 0.08)',
+                boxShadow: '0 2px 8px rgba(51, 147, 147, 0.08)',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                 <Space>
-                  <ClusterOutlined style={{ color: '#0284c7', fontSize: 16 }} />
-                  <Text strong style={{ fontSize: 13.5, color: '#0369a1' }}>
+                  <ClusterOutlined style={{ color: '#339393', fontSize: 16 }} />
+                  <Text strong style={{ fontSize: 13.5, color: '#0f172a' }}>
                     2. Pengaturan Departemen & Posisi
                   </Text>
                 </Space>
@@ -2670,28 +2809,42 @@ export default function LeaveApprovalLinesPage() {
 
               <Tabs
                 type="card"
-                activeKey={activeModalEntityTab}
-                onChange={setActiveModalEntityTab}
-                items={selectedEntityNames.map((entName) => {
-                  const entData = (orgStructure.entities || []).find((e) => e.name === entName) || {
+                activeKey={activeModalWorkUnitTab}
+                onChange={setActiveModalWorkUnitTab}
+                items={selectedWorkUnitNames.map((wuName) => {
+                  const wuData = (orgStructure.work_units || []).find((w) => w.name === wuName) || {
+                    entities: [],
                     departments: [],
                     positions: [],
                     employees: [],
                   };
-                  const currentScope = entityScopeMap[entName] || { departments: [], positions: [], excluded_employee_ids: [] };
-                  const matchedEmployeesInEnt = getMatchedEmployeesForEntity(entName);
-                  const excludedEmployeesInEnt = getExcludedEmployeesForEntity(entName);
+                  const currentScope = workUnitScopeMap[wuName] || {
+                    departments: [],
+                    positions: [],
+                    excluded_employee_ids: [],
+                  };
+                  const matchedEmployeesInWu = getMatchedEmployeesForWorkUnit(wuName);
+                  const excludedEmployeesInWu = getExcludedEmployeesForWorkUnit(wuName);
+
+                  const deptOptionsSet = new Set([
+                    ...(wuData.departments || []),
+                    ...(currentScope.departments || []),
+                  ]);
+                  const posOptionsSet = new Set([
+                    ...(wuData.positions || []),
+                    ...(currentScope.positions || []),
+                  ]);
 
                   return {
-                    key: entName,
+                    key: wuName,
                     label: (
                       <span>
                         <ApartmentOutlined style={{ marginRight: 4 }} />
-                        <strong>{entName}</strong>
+                        <strong>{wuName}</strong>
                         <Badge
-                          count={matchedEmployeesInEnt.length}
+                          count={matchedEmployeesInWu.length}
                           style={{
-                            backgroundColor: matchedEmployeesInEnt.length > 0 ? '#10b981' : '#94a3b8',
+                            backgroundColor: matchedEmployeesInWu.length > 0 ? '#10b981' : '#94a3b8',
                             marginLeft: 8,
                           }}
                         />
@@ -2709,8 +2862,8 @@ export default function LeaveApprovalLinesPage() {
                               <Button
                                 size="small"
                                 type="text"
-                                style={{ fontSize: 11.5, color: '#0284c7', padding: '0 4px' }}
-                                onClick={() => handleSelectAllDeptsForEntity(entName)}
+                                style={{ fontSize: 11.5, color: '#339393', padding: '0 4px' }}
+                                onClick={() => handleSelectAllDeptsForWorkUnit(wuName)}
                               >
                                 Pilih Semua
                               </Button>
@@ -2718,7 +2871,7 @@ export default function LeaveApprovalLinesPage() {
                                 size="small"
                                 type="text"
                                 style={{ fontSize: 11.5, color: '#ef4444', padding: '0 4px' }}
-                                onClick={() => handleClearAllDeptsForEntity(entName)}
+                                onClick={() => handleClearAllDeptsForWorkUnit(wuName)}
                               >
                                 Reset
                               </Button>
@@ -2729,8 +2882,8 @@ export default function LeaveApprovalLinesPage() {
                             style={{ width: '100%' }}
                             placeholder="Pilih departemen..."
                             value={currentScope.departments || []}
-                            onChange={(val) => handleDepartmentsChange(entName, val)}
-                            options={entData.departments.map((d) => ({
+                            onChange={(val) => handleDepartmentsChange(wuName, val)}
+                            options={Array.from(deptOptionsSet).sort().map((d) => ({
                               value: d,
                               label: d,
                             }))}
@@ -2747,8 +2900,8 @@ export default function LeaveApprovalLinesPage() {
                               <Button
                                 size="small"
                                 type="text"
-                                style={{ fontSize: 11.5, color: '#0284c7', padding: '0 4px' }}
-                                onClick={() => handleSelectAllPositionsForEntity(entName)}
+                                style={{ fontSize: 11.5, color: '#339393', padding: '0 4px' }}
+                                onClick={() => handleSelectAllPositionsForWorkUnit(wuName)}
                               >
                                 Pilih Semua
                               </Button>
@@ -2756,7 +2909,7 @@ export default function LeaveApprovalLinesPage() {
                                 size="small"
                                 type="text"
                                 style={{ fontSize: 11.5, color: '#ef4444', padding: '0 4px' }}
-                                onClick={() => handleClearAllPositionsForEntity(entName)}
+                                onClick={() => handleClearAllPositionsForWorkUnit(wuName)}
                               >
                                 Reset
                               </Button>
@@ -2767,8 +2920,8 @@ export default function LeaveApprovalLinesPage() {
                             style={{ width: '100%' }}
                             placeholder="Pilih posisi / jabatan..."
                             value={currentScope.positions || []}
-                            onChange={(val) => handlePositionsChange(entName, val)}
-                            options={entData.positions.map((p) => ({
+                            onChange={(val) => handlePositionsChange(wuName, val)}
+                            options={Array.from(posOptionsSet).sort().map((p) => ({
                               value: p,
                               label: p,
                             }))}
@@ -2782,16 +2935,16 @@ export default function LeaveApprovalLinesPage() {
                               <Text strong style={{ fontSize: 13, color: '#dc2626' }}>
                                 Pengecualian Karyawan
                               </Text>
-                              {excludedEmployeesInEnt.length > 0 && (
-                                <Tag color="error">{excludedEmployeesInEnt.length} Dikecualikan</Tag>
+                              {excludedEmployeesInWu.length > 0 && (
+                                <Tag color="error">{excludedEmployeesInWu.length} Dikecualikan</Tag>
                               )}
                             </Space>
-                            {excludedEmployeesInEnt.length > 0 && (
+                            {excludedEmployeesInWu.length > 0 && (
                               <Button
                                 size="small"
                                 type="link"
                                 danger
-                                onClick={() => handleExcludedSelectChange(entName, [])}
+                                onClick={() => handleExcludedSelectChange(wuName, [])}
                                 style={{ fontSize: 11.5, padding: '0 4px' }}
                               >
                                 Reset
@@ -2803,8 +2956,8 @@ export default function LeaveApprovalLinesPage() {
                             style={{ width: '100%' }}
                             placeholder="Pilih karyawan yang dikecualikan..."
                             value={currentScope.excluded_employee_ids || []}
-                            onChange={(val) => handleExcludedSelectChange(entName, val)}
-                            options={(entData.employees || []).map((emp) => ({
+                            onChange={(val) => handleExcludedSelectChange(wuName, val)}
+                            options={(wuData.employees || []).map((emp) => ({
                               value: emp.id,
                               label: `${emp.name} (${emp.position || '-'}) - ${emp.department || '-'}`,
                             }))}
@@ -2825,25 +2978,25 @@ export default function LeaveApprovalLinesPage() {
                             <Space>
                               <TeamOutlined style={{ color: '#16a34a' }} />
                               <Text strong style={{ fontSize: 12.5, color: '#334155' }}>
-                                Daftar Karyawan Tercakup ({matchedEmployeesInEnt.length})
+                                Daftar Karyawan Tercakup ({matchedEmployeesInWu.length})
                               </Text>
                             </Space>
                           </div>
 
-                          {matchedEmployeesInEnt.length === 0 ? (
+                          {matchedEmployeesInWu.length === 0 ? (
                             <Text type="secondary" style={{ fontSize: 12 }}>
                               Tidak ada karyawan yang memenuhi kriteria cakupan.
                             </Text>
                           ) : (
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 130, overflowY: 'auto', padding: '2px 0' }}>
-                              {matchedEmployeesInEnt.map((emp) => (
+                              {matchedEmployeesInWu.map((emp) => (
                                 <Tooltip key={emp.id} title={`Keluarkan ${emp.name} dari alur ini`}>
                                   <Tag
                                     color="geekblue"
                                     closable
                                     onClose={(e) => {
                                       e.preventDefault();
-                                      handleExcludeEmployee(entName, emp.id);
+                                      handleExcludeEmployee(wuName, emp.id);
                                     }}
                                     style={{
                                       fontSize: 11,
@@ -2862,7 +3015,7 @@ export default function LeaveApprovalLinesPage() {
                           )}
 
                           {/* DAFTAR KARYAWAN DIKECUALIKAN */}
-                          {excludedEmployeesInEnt.length > 0 && (
+                          {excludedEmployeesInWu.length > 0 && (
                             <div
                               style={{
                                 marginTop: 12,
@@ -2874,20 +3027,20 @@ export default function LeaveApprovalLinesPage() {
                             >
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                                 <Text strong style={{ fontSize: 12, color: '#b91c1c' }}>
-                                  Karyawan Dikecualikan ({excludedEmployeesInEnt.length})
+                                  Karyawan Dikecualikan ({excludedEmployeesInWu.length})
                                 </Text>
                                 <Button
                                   size="small"
                                   type="link"
                                   danger
-                                  onClick={() => handleExcludedSelectChange(entName, [])}
+                                  onClick={() => handleExcludedSelectChange(wuName, [])}
                                   style={{ fontSize: 11, padding: 0 }}
                                 >
                                   Reset
                                 </Button>
                               </div>
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                                {excludedEmployeesInEnt.map((emp) => (
+                                {excludedEmployeesInWu.map((emp) => (
                                   <Tooltip key={emp.id} title={`Kembalikan ${emp.name} ke alur ini`}>
                                     <Tag
                                       color="error"
@@ -2895,7 +3048,7 @@ export default function LeaveApprovalLinesPage() {
                                       closeIcon={<UndoOutlined style={{ fontSize: 11 }} />}
                                       onClose={(e) => {
                                         e.preventDefault();
-                                        handleRestoreEmployee(entName, emp.id);
+                                        handleRestoreEmployee(wuName, emp.id);
                                       }}
                                       style={{
                                         fontSize: 11,
@@ -2926,8 +3079,8 @@ export default function LeaveApprovalLinesPage() {
 
           <Row justify="space-between" align="middle" style={{ marginTop: 8 }}>
             <Col>
-              {selectedEntityNames.length > 0 && (
-                <Tag color="blue" style={{ fontSize: 12.5, padding: '4px 10px' }}>
+              {selectedWorkUnitNames.length > 0 && (
+                <Tag color="cyan" style={{ fontSize: 12.5, padding: '4px 10px' }}>
                   <strong>{totalModalMatchedEmployees} Karyawan</strong> tercakup
                 </Tag>
               )}
@@ -2935,7 +3088,7 @@ export default function LeaveApprovalLinesPage() {
             <Col>
               <Space>
                 <Button onClick={() => setIsModalOpen(false)}>Batal</Button>
-                <Button type="primary" htmlType="submit" loading={saving} style={{ background: '#0284c7' }}>
+                <Button type="primary" htmlType="submit" loading={saving} style={{ background: '#339393', borderColor: '#339393' }}>
                   Simpan
                 </Button>
               </Space>

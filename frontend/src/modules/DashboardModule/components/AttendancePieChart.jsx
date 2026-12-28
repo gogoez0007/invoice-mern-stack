@@ -40,20 +40,20 @@ export default function AttendancePieChart({ title = "Distribusi Absensi Harian"
   const [type, setType] = useState("datang"); // Default fokus ke datang agar insightful
   const [statistics, setStatistics] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [entitasList, setEntitasList] = useState([]);
-  const [selectedEntitasIds, setSelectedEntitasIds] = useState([]);
+  const [workUnitList, setWorkUnitList] = useState([]);
+  const [selectedWorkUnitIds, setSelectedWorkUnitIds] = useState([]);
 
-  // Fetch Entitas Master
+  // Fetch Work Unit Master (RBAC-scoped)
   useEffect(() => {
     let isMounted = true;
     (async () => {
       try {
-        const res = await request.get_entitas();
+        const res = await request.get_work_units();
         if (isMounted && Array.isArray(res)) {
-          setEntitasList(res);
+          setWorkUnitList(res);
         }
       } catch (err) {
-        console.warn("Gagal mengambil master entitas:", err);
+        console.warn("Gagal mengambil daftar work unit:", err);
       }
     })();
     return () => {
@@ -64,7 +64,7 @@ export default function AttendancePieChart({ title = "Distribusi Absensi Harian"
   const fetchData = async (
     selectedDate = date,
     selectedType = type,
-    entIds = selectedEntitasIds
+    wuIds = selectedWorkUnitIds
   ) => {
     setIsLoading(true);
     try {
@@ -72,8 +72,8 @@ export default function AttendancePieChart({ title = "Distribusi Absensi Harian"
         tanggal: selectedDate.format("YYYY-MM-DD"),
         type: selectedType,
       };
-      if (entIds && entIds.length > 0) {
-        options.entitas_ids = entIds.join(",");
+      if (wuIds && wuIds.length > 0) {
+        options.work_unit_ids = wuIds.join(",");
       }
 
       const response = await request.attendance_stats({
@@ -111,8 +111,8 @@ export default function AttendancePieChart({ title = "Distribusi Absensi Harian"
   };
 
   useEffect(() => {
-    fetchData(date, type, selectedEntitasIds);
-  }, [date, type, selectedEntitasIds]);
+    fetchData(date, type, selectedWorkUnitIds);
+  }, [date, type, selectedWorkUnitIds]);
 
   // Total karyawan terhitung pada hari ini
   const totalValue = useMemo(() => {
@@ -168,7 +168,7 @@ export default function AttendancePieChart({ title = "Distribusi Absensi Harian"
 
         {/* Filter Controls Row */}
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
-          {/* Multi-Select Entitas */}
+          {/* Multi-Select Work Unit */}
           <Select
             mode="multiple"
             allowClear
@@ -176,17 +176,17 @@ export default function AttendancePieChart({ title = "Distribusi Absensi Harian"
             placeholder={
               <span>
                 <ApartmentOutlined style={{ marginRight: 5 }} />
-                Semua Entitas
+                Semua Work Unit
               </span>
             }
-            value={selectedEntitasIds}
-            onChange={(val) => setSelectedEntitasIds(val)}
+            value={selectedWorkUnitIds}
+            onChange={(val) => setSelectedWorkUnitIds(val)}
             style={{ width: "100%" }}
             size="middle"
           >
-            {entitasList.map((e) => (
-              <Option key={e.id} value={e.id}>
-                {e.name}
+            {workUnitList.map((w) => (
+              <Option key={w.id} value={w.id}>
+                {w.name}
               </Option>
             ))}
           </Select>

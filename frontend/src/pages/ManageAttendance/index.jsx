@@ -11,10 +11,12 @@ import axios from "axios";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { API_BASE_URL } from "@/config/serverApiConfig";
+import { leaveApprovalService } from "@/request/leaveApprovalService";
 import storePersist from "@/redux/storePersist";
+import PageHeaderBanner from "@/components/PageHeaderBanner";
 
 dayjs.extend(relativeTime);
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 function includeToken() {
     axios.defaults.baseURL = API_BASE_URL;
@@ -56,6 +58,27 @@ export default function AttendanceFix() {
     // ===== filters =====
     const [userId, setUserId] = useState(null);
     const [monthVal, setMonthVal] = useState(dayjs()); // bulan ini
+    const [dateRange, setDateRange] = useState(null);
+    const [statusFilter, setStatusFilter] = useState("all");
+    const [workUnitIds, setWorkUnitIds] = useState([]);
+    const [entitasIds, setEntitasIds] = useState([]);
+    const [filterOpts, setFilterOpts] = useState({ work_units: [], entitas: [] });
+
+    useEffect(() => {
+        let mounted = true;
+        (async () => {
+            try {
+                const res = await leaveApprovalService.getFilterOptions();
+                if (mounted && res?.success && res.result) {
+                    setFilterOpts({
+                        work_units: res.result.work_units || [],
+                        entitas: res.result.entitas || [],
+                    });
+                }
+            } catch (_) {}
+        })();
+        return () => { mounted = false; };
+    }, []);
 
     // ===== employees select (only fetch when typing) =====
     const [empOpen, setEmpOpen] = useState(false);
@@ -143,7 +166,15 @@ export default function AttendanceFix() {
             setEmpLoading(true);
             includeToken();
             const { data } = await axios.get("employees/list", {
-                params: { page, items: PAGE_SIZE, q, sortBy: "id", sortValue: "DESC" },
+                params: {
+                    page,
+                    items: PAGE_SIZE,
+                    q,
+                    work_unit_ids: workUnitIds.length ? workUnitIds.join(",") : undefined,
+                    entitas_ids: entitasIds.length ? entitasIds.join(",") : undefined,
+                    sortBy: "id",
+                    sortValue: "DESC",
+                },
             });
             const list = data?.result || [];
             const total = data?.pagination?.count ?? list.length;
@@ -189,6 +220,35 @@ export default function AttendanceFix() {
             } else setHasMore(false);
         }
     };
+
+    useEffect(() => {
+        if (searchText.trim()) {
+            pageRef.current = 1;
+            fetchEmployees({ page: 1, q: searchText.trim() }, false);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [workUnitIds, entitasIds]);
+
+    const filteredRows = useMemo(() => {
+        return rows.filter((r) => {
+            if (dateRange && dateRange[0] && dateRange[1]) {
+                const d = dayjs(r.date);
+                if (d.isBefore(dateRange[0], "day") || d.isAfter(dateRange[1], "day")) return false;
+            }
+            if (statusFilter === "incomplete") {
+                if (r.leave_request_id || (r.check_in_time && r.check_out_time)) return false;
+            } else if (statusFilter === "leave") {
+                if (!r.leave_request_id) return false;
+            } else if (statusFilter === "late") {
+                if (r.leave_request_id || !r.check_in_time || !r.shift_start_time) return false;
+                if (String(r.check_in_time).slice(0, 8) <= String(r.shift_start_time).slice(0, 8)) return false;
+            } else if (statusFilter === "normal") {
+                if (r.leave_request_id || !r.check_in_time || !r.check_out_time) return false;
+                if (r.shift_start_time && String(r.check_in_time).slice(0, 8) > String(r.shift_start_time).slice(0, 8)) return false;
+            }
+            return true;
+        });
+    }, [rows, dateRange, statusFilter]);
 
     useEffect(() => () => debounceRef.current && clearTimeout(debounceRef.current), []);
 
@@ -354,49 +414,68 @@ export default function AttendanceFix() {
 
     return (
         <>
-            {/* HERO HEADER */}
-            <Card
-                style={{
-                    marginBottom: 16,
-                    borderRadius: 16,
-                    background:
-                        "linear-gradient(135deg, rgba(59,130,246,1) 0%, rgba(16,185,129,1) 50%, rgba(249,115,22,1) 100%)",
-                    color: "#fff",
-                    boxShadow: "0 8px 24px rgba(0,0,0,0.15)",
-                }}
-                bodyStyle={{ padding: 18 }}
-            >
-                <Space style={{ width: "100%", justifyContent: "space-between" }}>
-                    <Space>
-                        <CalendarOutlined />
-                        <Title level={4} style={{ margin: 0, color: "#fff" }}>
-                            Attendance Manager — Bulanan
-                        </Title>
-                    </Space>
+            <PageHeaderBanner
+                icon={<CalendarOutlined />}
+                title="Manajemen Absensi"
+                extra={
                     <Button
-                        ghost
                         icon={<ReloadOutlined />}
                         onClick={() => {
                             setUserId(null);
                             setMonthVal(dayjs());
+                            setDateRange(null);
+                            setStatusFilter("all");
+                            setWorkUnitIds([]);
+                            setEntitasIds([]);
                             setRows([]);
                             setSummary({ late_count: 0 });
-                            // reset select state
                             setEmpOptions([]); setSearchText(""); setHasMore(false);
                             pageRef.current = 0; totalRef.current = 0;
-                            // reset place cache
                             placeCacheRef.current.clear(); setPlaceNames({});
                         }}
-                        style={{ borderColor: "#fff", color: "#fff" }}
                     >
                         Reset
                     </Button>
-                </Space>
-            </Card>
+                }
+            />
 
             {/* FILTER BAR + KPI */}
-            <Card style={{ borderRadius: 14, marginBottom: 12 }} className="shadow-sm">
+            <Card style={{ marginBottom: 16 }}>
                 <Space wrap size={16} align="start">
+                    <div>
+                        <Text strong style={{ display: "block", marginBottom: 6 }}>
+                            Work Unit
+                        </Text>
+                        <Select
+                            mode="multiple"
+                            allowClear
+                            showSearch
+                            maxTagCount="responsive"
+                            optionFilterProp="label"
+                            placeholder="Semua Work Unit"
+                            value={workUnitIds}
+                            onChange={setWorkUnitIds}
+                            options={filterOpts.work_units.map((w) => ({ label: w.name, value: w.id }))}
+                            style={{ minWidth: 185 }}
+                        />
+                    </div>
+                    <div>
+                        <Text strong style={{ display: "block", marginBottom: 6 }}>
+                            Entitas
+                        </Text>
+                        <Select
+                            mode="multiple"
+                            allowClear
+                            showSearch
+                            maxTagCount="responsive"
+                            optionFilterProp="label"
+                            placeholder="Semua Entitas"
+                            value={entitasIds}
+                            onChange={setEntitasIds}
+                            options={filterOpts.entitas.map((e) => ({ label: e.name, value: e.id }))}
+                            style={{ minWidth: 170 }}
+                        />
+                    </div>
                     <div>
                         <Text strong style={{ display: "block", marginBottom: 6 }}>
                             <UserOutlined /> Karyawan
@@ -463,7 +542,36 @@ export default function AttendanceFix() {
                             value={monthVal}
                             onChange={(v) => setMonthVal(v || dayjs())}
                             format="MMMM YYYY"
-                            style={{ width: 220 }}
+                            style={{ width: 180 }}
+                        />
+                    </div>
+                    <div>
+                        <Text strong style={{ display: "block", marginBottom: 6 }}>
+                            Rentang Tanggal
+                        </Text>
+                        <DatePicker.RangePicker
+                            value={dateRange}
+                            onChange={setDateRange}
+                            format="DD/MM/YYYY"
+                            placeholder={["Dari", "Sampai"]}
+                            style={{ width: 230 }}
+                        />
+                    </div>
+                    <div>
+                        <Text strong style={{ display: "block", marginBottom: 6 }}>
+                            Status Presensi
+                        </Text>
+                        <Select
+                            value={statusFilter}
+                            onChange={setStatusFilter}
+                            style={{ width: 175 }}
+                            options={[
+                                { value: "all", label: "Semua Status" },
+                                { value: "normal", label: "Normal (Lengkap)" },
+                                { value: "late", label: "Telat" },
+                                { value: "incomplete", label: "Tidak Lengkap" },
+                                { value: "leave", label: "Izin" },
+                            ]}
                         />
                     </div>
                 </Space>
@@ -474,34 +582,26 @@ export default function AttendanceFix() {
                     <Col xs={12} sm={8} md={6} lg={4}>
                         <Card
                             size="small"
-                            style={{
-                                borderRadius: 12,
-                                background: "linear-gradient(135deg, #22c55e, #16a34a)",
-                                color: "#fff",
-                            }}
+                            style={{ borderLeft: "3px solid #339393" }}
                             bodyStyle={{ padding: 12 }}
                         >
                             <Statistic
-                                title={<span style={{ color: "#eafbe7" }}>Total Hari</span>}
+                                title="Total Hari"
                                 value={rows.length}
-                                valueStyle={{ color: "#fff" }}
+                                valueStyle={{ color: "#0f172a" }}
                             />
                         </Card>
                     </Col>
                     <Col xs={12} sm={8} md={6} lg={4}>
                         <Card
                             size="small"
-                            style={{
-                                borderRadius: 12,
-                                background: "linear-gradient(135deg, #f97316, #ea580c)",
-                                color: "#fff",
-                            }}
+                            style={{ borderLeft: "3px solid #d97706" }}
                             bodyStyle={{ padding: 12 }}
                         >
                             <Statistic
-                                title={<span style={{ color: "#fff7ed" }}>Terlambat</span>}
+                                title="Terlambat"
                                 value={summary?.late_count ?? 0}
-                                valueStyle={{ color: "#fff" }}
+                                valueStyle={{ color: "#d97706" }}
                             />
                         </Card>
                     </Col>
@@ -509,11 +609,11 @@ export default function AttendanceFix() {
             </Card>
 
             {/* TABLE */}
-            <Card style={{ borderRadius: 14 }} className="shadow-sm">
+            <Card>
                 <Table
                     rowKey="id"
                     columns={columns}
-                    dataSource={rows}
+                    dataSource={filteredRows}
                     loading={attLoading}
                     pagination={false}
                     size="middle"

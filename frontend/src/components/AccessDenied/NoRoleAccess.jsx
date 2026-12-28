@@ -31,19 +31,18 @@ export default function NoRoleAccess({ username }) {
       >
         <div
           style={{
-            width: 76,
-            height: 76,
+            width: 72,
+            height: 72,
             borderRadius: '50%',
-            background: 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)',
-            border: '2px solid #fdba74',
+            background: '#e6f4f4',
+            border: '1px solid #b8dede',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             margin: '0 auto 20px',
-            boxShadow: '0 4px 12px rgba(249, 115, 22, 0.15)',
           }}
         >
-          <LockOutlined style={{ fontSize: 36, color: '#ea580c' }} />
+          <LockOutlined style={{ fontSize: 32, color: '#339393' }} />
         </div>
 
         <Title level={3} style={{ marginBottom: 8, color: '#1e293b' }}>
@@ -71,7 +70,7 @@ export default function NoRoleAccess({ username }) {
           </Text>
           <ul style={{ margin: '6px 0 0', paddingLeft: 20, fontSize: 13, color: '#64748b' }}>
             <li>Hubungi Administrator atau HR untuk mengalokasikan Role Group ke akun Anda.</li>
-            <li>Setelah hak akses diberikan, silakan muat ulang (refresh) halaman ini.</li>
+            <li>Setelah hak akses diberikan, silakan muat ulang halaman ini.</li>
           </ul>
         </div>
 
@@ -84,7 +83,7 @@ export default function NoRoleAccess({ username }) {
             style={{ borderRadius: 8 }}
             onClick={() => navigate('/logout')}
           >
-            Keluar (Logout)
+            Keluar
           </Button>
           <Button
             icon={<UserOutlined />}

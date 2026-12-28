@@ -24,6 +24,7 @@ import {
   Spin,
   Alert,
 } from 'antd';
+import PageHeaderBanner from '@/components/PageHeaderBanner';
 import {
   SafetyCertificateTwoTone,
   PlusOutlined,
@@ -73,10 +74,15 @@ export default function RoleAccessPage() {
   const [loading, setLoading] = useState(false);
   const [roleGroups, setRoleGroups] = useState([]);
   const [backofficeMenus, setBackofficeMenus] = useState([]);
-  const [entities, setEntities] = useState([]);
+  const [workUnits, setWorkUnits] = useState([]);
   const [users, setUsers] = useState([]);
   const [searchUser, setSearchUser] = useState('');
   const [filterRole, setFilterRole] = useState(null);
+  const [filterWorkUnitId, setFilterWorkUnitId] = useState(null);
+  const [filterEntitasId, setFilterEntitasId] = useState(null);
+  const [filterRoleStatus, setFilterRoleStatus] = useState('all'); // 'all' | 'assigned' | 'unassigned'
+  const [searchRoleText, setSearchRoleText] = useState('');
+  const [filterRoleScope, setFilterRoleScope] = useState('all'); // 'all' | 'ALL' | 'CUSTOM'
 
   // Modal / Drawer state for Role Edit/Create
   const [modalVisible, setModalVisible] = useState(false);
@@ -85,22 +91,22 @@ export default function RoleAccessPage() {
   const [form] = Form.useForm();
   const [selectedEntityScope, setSelectedEntityScope] = useState('ALL');
   const [selectedMenuIds, setSelectedMenuIds] = useState([]);
-  const [selectedEntityIds, setSelectedEntityIds] = useState([]);
+  const [selectedWorkUnitIds, setSelectedWorkUnitIds] = useState([]);
 
   // Fetch initial data
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [resRoles, resMenus, resEntities, resUsers] = await Promise.all([
+      const [resRoles, resMenus, resWorkUnits, resUsers] = await Promise.all([
         authFetch(`${API_BASE_URL}employees/role-groups`).then((r) => r.json()),
         authFetch(`${API_BASE_URL}employees/backoffice-menus`).then((r) => r.json()),
-        authFetch(`${API_BASE_URL}entitas`).then((r) => r.json()),
+        authFetch(`${API_BASE_URL}work-units?include_inactive=1`).then((r) => r.json()),
         authFetch(`${API_BASE_URL}employees/users-roles`).then((r) => r.json()),
       ]);
 
       if (resRoles.success) setRoleGroups(resRoles.result || []);
       if (resMenus.success) setBackofficeMenus(resMenus.result || []);
-      if (Array.isArray(resEntities)) setEntities(resEntities);
+      if (resWorkUnits.success) setWorkUnits(resWorkUnits.result || []);
       if (resUsers.success) setUsers(resUsers.result || []);
     } catch (err) {
       console.error('Error fetching role data:', err);
@@ -159,7 +165,7 @@ export default function RoleAccessPage() {
         });
         setSelectedEntityScope(details.entity_scope_type || 'ALL');
         setSelectedMenuIds(details.menu_ids || []);
-        setSelectedEntityIds(details.entity_ids || []);
+        setSelectedWorkUnitIds(details.work_unit_ids || []);
       }
     } catch (err) {
       message.error('Gagal memuat detail role group.');
@@ -177,7 +183,7 @@ export default function RoleAccessPage() {
     });
     setSelectedEntityScope('ALL');
     setSelectedMenuIds([]);
-    setSelectedEntityIds([]);
+    setSelectedWorkUnitIds([]);
     setModalVisible(true);
   };
 
@@ -192,8 +198,9 @@ export default function RoleAccessPage() {
         name: values.name,
         description: values.description,
         entity_scope_type: selectedEntityScope,
+        scope_mode: 'WORK_UNIT',
         menu_ids: selectedMenuIds,
-        entity_ids: selectedEntityScope === 'CUSTOM' ? selectedEntityIds : [],
+        work_unit_ids: selectedEntityScope === 'CUSTOM' ? selectedWorkUnitIds : [],
       };
 
       let res;
@@ -303,6 +310,28 @@ export default function RoleAccessPage() {
     }
   };
 
+  const entitasOptions = useMemo(() => {
+    const map = new Map();
+    users.forEach((u) => {
+      if (u.entitas_id && u.entitas_name) map.set(Number(u.entitas_id), u.entitas_name);
+    });
+    return Array.from(map.entries())
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([value, label]) => ({ value, label }));
+  }, [users]);
+
+  const filteredRoleGroups = useMemo(() => {
+    const q = searchRoleText.trim().toLowerCase();
+    return roleGroups.filter((rg) => {
+      if (filterRoleScope !== 'all' && rg.entity_scope_type !== filterRoleScope) return false;
+      if (q) {
+        const hay = `${rg.name || ''} ${rg.code || ''} ${rg.description || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [roleGroups, searchRoleText, filterRoleScope]);
+
   // Filtered users
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
@@ -310,13 +339,20 @@ export default function RoleAccessPage() {
         searchUser.trim() === '' ||
         (u.name && u.name.toLowerCase().includes(searchUser.toLowerCase())) ||
         (u.username && u.username.toLowerCase().includes(searchUser.toLowerCase())) ||
+        (u.work_unit_name && u.work_unit_name.toLowerCase().includes(searchUser.toLowerCase())) ||
         (u.entitas_name && u.entitas_name.toLowerCase().includes(searchUser.toLowerCase()));
 
       const matchRole = !filterRole || u.role_group_id === filterRole;
+      const matchWu = !filterWorkUnitId || Number(u.work_unit_id) === Number(filterWorkUnitId);
+      const matchEnt = !filterEntitasId || Number(u.entitas_id) === Number(filterEntitasId);
+      const matchRoleStatus =
+        filterRoleStatus === 'all' ||
+        (filterRoleStatus === 'assigned' && Boolean(u.role_group_id)) ||
+        (filterRoleStatus === 'unassigned' && !u.role_group_id);
 
-      return matchSearch && matchRole;
+      return matchSearch && matchRole && matchWu && matchEnt && matchRoleStatus;
     });
-  }, [users, searchUser, filterRole]);
+  }, [users, searchUser, filterRole, filterWorkUnitId, filterEntitasId, filterRoleStatus]);
 
   // Columns for Role Groups Table
   const roleColumns = [
@@ -340,20 +376,20 @@ export default function RoleAccessPage() {
       ),
     },
     {
-      title: 'Cakupan Entitas',
+      title: 'Cakupan Work Unit',
       key: 'scope',
-      width: 220,
+      width: 240,
       render: (_, record) => {
         if (record.entity_scope_type === 'ALL') {
           return (
             <Tag color="success" style={{ padding: '4px 8px', fontSize: 12 }}>
-              <ApartmentOutlined /> Seluruh Entitas (ALL)
+              <ApartmentOutlined /> Seluruh Work Unit (ALL)
             </Tag>
           );
         }
         return (
-          <Tag color="warning" style={{ padding: '4px 8px', fontSize: 12 }}>
-            <ApartmentOutlined /> Entitas Terbatas (CUSTOM)
+          <Tag color="purple" style={{ padding: '4px 8px', fontSize: 12 }}>
+            <ApartmentOutlined /> Work Unit ({record.total_work_units || 0} Unit)
           </Tag>
         );
       },
@@ -439,12 +475,12 @@ export default function RoleAccessPage() {
       ),
     },
     {
-      title: 'Entitas Asal',
-      dataIndex: 'entitas_name',
-      key: 'entitas_name',
+      title: 'Work Unit',
+      dataIndex: 'work_unit_name',
+      key: 'work_unit_name',
       render: (text) => (
-        <Tag color="geekblue" style={{ fontWeight: 600 }}>
-          {text || 'Tanpa Entitas'}
+        <Tag color={text === 'Other' ? 'orange' : 'cyan'} style={{ fontWeight: 500, margin: 0 }}>
+          {text || 'Other'}
         </Tag>
       ),
     },
@@ -486,68 +522,24 @@ export default function RoleAccessPage() {
 
   return (
     <div style={{ padding: '0 4px' }}>
-      {/* Page Header */}
-      <Card
-        bordered={false}
-        style={{
-          borderRadius: 16,
-          marginBottom: 20,
-          background: 'linear-gradient(135deg, #ffffff 0%, #f0f5ff 100%)',
-          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.03)',
-          border: '1px solid #e6f0ff',
-        }}
-      >
-        <Row justify="space-between" align="middle" gutter={[16, 16]}>
-          <Col xs={24} md={16}>
-            <Space align="start" size={14}>
-              <div
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 12,
-                  background: '#e6f7ff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 26,
-                  color: '#1890ff',
-                  boxShadow: '0 2px 8px rgba(24, 144, 255, 0.15)',
-                }}
-              >
-                <SafetyCertificateTwoTone twoToneColor="#1890ff" />
-              </div>
-              <div>
-                <Title level={4} style={{ margin: 0, fontWeight: 700, color: '#1f1f1f' }}>
-                  Manajemen Hak Akses & Role Group
-                </Title>
-                <Paragraph style={{ margin: '4px 0 0', color: '#595959', fontSize: 13 }}>
-                  Atur hak akses menu backoffice secara dinamis dan tetapkan cakupan entitas (entity scoping) untuk setiap peran karyawan.
-                </Paragraph>
-              </div>
-            </Space>
-          </Col>
-          <Col xs={24} md={8} style={{ textAlign: 'right' }}>
-            <Space>
-              <Button icon={<ReloadOutlined />} onClick={fetchData} loading={loading}>
-                Refresh Data
-              </Button>
-              <Button type="primary" icon={<PlusOutlined />} onClick={handleCreateRole}>
-                Role Group Baru
-              </Button>
-            </Space>
-          </Col>
-        </Row>
-      </Card>
+      <PageHeaderBanner
+        icon={<SafetyCertificateTwoTone twoToneColor="#339393" />}
+        title="Hak Akses Role"
+        tooltip="Atur hak akses menu backoffice dan cakupan Work Unit tiap peran"
+        extra={
+          <>
+            <Button icon={<ReloadOutlined />} onClick={fetchData} loading={loading}>
+              Refresh Data
+            </Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={handleCreateRole}>
+              Role Group Baru
+            </Button>
+          </>
+        }
+      />
 
       {/* Main Tabs */}
-      <Card
-        bordered={false}
-        style={{
-          borderRadius: 16,
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.04)',
-          border: '1px solid #f0f0f0',
-        }}
-      >
+      <Card>
         <Tabs
           activeKey={activeTab}
           onChange={setActiveTab}
@@ -562,14 +554,36 @@ export default function RoleAccessPage() {
                 </span>
               ),
               children: (
-                <Table
-                  dataSource={roleGroups}
-                  columns={roleColumns}
-                  rowKey="id"
-                  loading={loading}
-                  pagination={false}
-                  bordered
-                />
+                <div>
+                  <Space wrap style={{ marginBottom: 16 }}>
+                    <Input
+                      prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
+                      placeholder="Cari kode / nama role..."
+                      value={searchRoleText}
+                      onChange={(e) => setSearchRoleText(e.target.value)}
+                      allowClear
+                      style={{ width: 240 }}
+                    />
+                    <Select
+                      value={filterRoleScope}
+                      onChange={setFilterRoleScope}
+                      style={{ width: 190 }}
+                      options={[
+                        { value: 'all', label: 'Semua Scope' },
+                        { value: 'ALL', label: 'Seluruh Work Unit (ALL)' },
+                        { value: 'CUSTOM', label: 'Work Unit Tertentu' },
+                      ]}
+                    />
+                  </Space>
+                  <Table
+                    dataSource={filteredRoleGroups}
+                    columns={roleColumns}
+                    rowKey="id"
+                    loading={loading}
+                    pagination={false}
+                    bordered
+                  />
+                </div>
               ),
             },
             {
@@ -581,30 +595,57 @@ export default function RoleAccessPage() {
               ),
               children: (
                 <div>
-                  <Row gutter={[16, 16]} style={{ marginBottom: 16 }} justify="space-between">
-                    <Col xs={24} sm={12} md={8}>
-                      <Input
-                        prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
-                        placeholder="Cari user (nama, username, entitas)..."
-                        value={searchUser}
-                        onChange={(e) => setSearchUser(e.target.value)}
-                        allowClear
-                      />
-                    </Col>
-                    <Col xs={24} sm={12} md={6}>
-                      <Select
-                        placeholder="Filter Role Group"
-                        style={{ width: '100%' }}
-                        allowClear
-                        value={filterRole}
-                        onChange={setFilterRole}
-                        options={roleGroups.map((rg) => ({
-                          label: rg.name,
-                          value: rg.id,
-                        }))}
-                      />
-                    </Col>
-                  </Row>
+                  <Space wrap style={{ marginBottom: 16 }}>
+                    <Input
+                      prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
+                      placeholder="Cari karyawan / username..."
+                      value={searchUser}
+                      onChange={(e) => setSearchUser(e.target.value)}
+                      allowClear
+                      style={{ width: 220 }}
+                    />
+                    <Select
+                      placeholder="Filter Work Unit"
+                      style={{ width: 175 }}
+                      allowClear
+                      showSearch
+                      optionFilterProp="label"
+                      value={filterWorkUnitId}
+                      onChange={setFilterWorkUnitId}
+                      options={workUnits.map((wu) => ({ label: wu.name, value: wu.id }))}
+                    />
+                    <Select
+                      placeholder="Filter Entitas"
+                      style={{ width: 165 }}
+                      allowClear
+                      showSearch
+                      optionFilterProp="label"
+                      value={filterEntitasId}
+                      onChange={setFilterEntitasId}
+                      options={entitasOptions}
+                    />
+                    <Select
+                      placeholder="Filter Role Group"
+                      style={{ width: 185 }}
+                      allowClear
+                      value={filterRole}
+                      onChange={setFilterRole}
+                      options={roleGroups.map((rg) => ({
+                        label: rg.name,
+                        value: rg.id,
+                      }))}
+                    />
+                    <Select
+                      value={filterRoleStatus}
+                      onChange={setFilterRoleStatus}
+                      style={{ width: 150 }}
+                      options={[
+                        { value: 'all', label: 'Semua Status Role' },
+                        { value: 'assigned', label: 'Sudah Ada Role' },
+                        { value: 'unassigned', label: 'Tanpa Role' },
+                      ]}
+                    />
+                  </Space>
 
                   <Table
                     dataSource={filteredUsers}
@@ -625,8 +666,8 @@ export default function RoleAccessPage() {
       <Modal
         title={
           <Space>
-            <SafetyCertificateTwoTone twoToneColor="#1890ff" />
-            <span style={{ fontWeight: 700, fontSize: 16 }}>
+            <SafetyCertificateTwoTone twoToneColor="#339393" />
+            <span style={{ fontWeight: 600, fontSize: 15 }}>
               {editingRole ? `Konfigurasi Akses: ${editingRole.name}` : 'Buat Role Group Baru'}
             </span>
           </Space>
@@ -645,7 +686,7 @@ export default function RoleAccessPage() {
             <Row gutter={16}>
               <Col xs={24} sm={10}>
                 <Form.Item
-                  label="Kode Role (Identifier)"
+                  label="Kode Role"
                   name="code"
                   rules={[{ required: true, message: 'Kode role wajib diisi' }]}
                   tooltip="Huruf kapital dan underscore, misal: ADMIN_GUDANG"
@@ -673,12 +714,12 @@ export default function RoleAccessPage() {
             </Form.Item>
 
             <Divider orientation="left" style={{ margin: '14px 0', fontSize: 14, fontWeight: 600 }}>
-              <ApartmentOutlined /> Cakupan Entitas (Entity Scoping)
+              <ApartmentOutlined /> Cakupan Work Unit
             </Divider>
 
             <Alert
-              message="Batasan Data Entitas"
-              description="Menentukan apakah pengguna dalam role ini dapat melihat data semua entitas atau hanya entitas tertentu (misal: hanya entitas CBAN)."
+              message="Batasan Data Work Unit"
+              description="Menentukan apakah pengguna dalam role ini dapat melihat seluruh Work Unit atau hanya Work Unit tertentu."
               type="info"
               showIcon
               style={{ marginBottom: 12 }}
@@ -689,11 +730,11 @@ export default function RoleAccessPage() {
               onChange={(e) => setSelectedEntityScope(e.target.value)}
               style={{ marginBottom: 14 }}
             >
-              <Radio.Button value="ALL" style={{ padding: '0 16px', fontWeight: 600 }}>
-                Semua Entitas (ALL)
+              <Radio.Button value="ALL" style={{ padding: '0 16px', fontWeight: 500 }}>
+                Semua Work Unit
               </Radio.Button>
-              <Radio.Button value="CUSTOM" style={{ padding: '0 16px', fontWeight: 600 }}>
-                Entitas Tertentu (CUSTOM)
+              <Radio.Button value="CUSTOM" style={{ padding: '0 16px', fontWeight: 500 }}>
+                Work Unit Tertentu
               </Radio.Button>
             </Radio.Group>
 
@@ -708,16 +749,16 @@ export default function RoleAccessPage() {
                 }}
               >
                 <div style={{ marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text strong style={{ fontSize: 13 }}>Pilih Entitas yang Diizinkan:</Text>
+                  <Text strong style={{ fontSize: 13 }}>Pilih Work Unit yang Diizinkan:</Text>
                   <Space size="small">
                     <Button
                       type="link"
                       size="small"
-                      onClick={() => setSelectedEntityIds(entities.map((e) => e.id))}
+                      onClick={() => setSelectedWorkUnitIds(workUnits.filter((w) => Number(w.is_active) === 1).map((w) => w.id))}
                     >
                       Pilih Semua
                     </Button>
-                    <Button type="link" size="small" onClick={() => setSelectedEntityIds([])}>
+                    <Button type="link" size="small" onClick={() => setSelectedWorkUnitIds([])}>
                       Bersihkan
                     </Button>
                   </Space>
@@ -726,12 +767,12 @@ export default function RoleAccessPage() {
                   mode="multiple"
                   allowClear
                   style={{ width: '100%' }}
-                  placeholder="Pilih satu atau beberapa entitas..."
-                  value={selectedEntityIds}
-                  onChange={setSelectedEntityIds}
-                  options={entities.map((ent) => ({
-                    label: ent.name,
-                    value: ent.id,
+                  placeholder="Pilih satu atau beberapa work unit..."
+                  value={selectedWorkUnitIds}
+                  onChange={setSelectedWorkUnitIds}
+                  options={workUnits.map((wu) => ({
+                    label: `${wu.name} (${wu.code})${Number(wu.is_active) === 1 ? '' : ' [Nonaktif]'}`,
+                    value: wu.id,
                   }))}
                 />
               </div>

@@ -78,6 +78,8 @@ export default function FactoryAttendanceDashboard() {
   const [selectedDate, setSelectedDate] = useState(dayjs());
   const [osFilter, setOsFilter] = useState(undefined);
   const [typeFilter, setTypeFilter] = useState(undefined);
+  const [shiftFilter, setShiftFilter] = useState(undefined);
+  const [attStatusFilter, setAttStatusFilter] = useState(undefined);
   const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -153,15 +155,23 @@ export default function FactoryAttendanceDashboard() {
     });
   }, [workers, osFilter, typeFilter]);
 
+  const shiftOptions = useMemo(() => {
+    const s = new Set(summaries.map((r) => r.matched_shift_name).filter(Boolean));
+    return Array.from(s).sort().map((n) => ({ value: n, label: n }));
+  }, [summaries]);
+
   const filteredSummaries = useMemo(() => {
     return summaries.filter((s) => {
       const w = workerByCode.get(s.worker_code);
       const osCode = w?.os_code || '';
       if (osFilter && osCode !== osFilter) return false;
       if (typeFilter && s.worker_type !== typeFilter) return false;
+      if (shiftFilter && s.matched_shift_name !== shiftFilter) return false;
+      if (attStatusFilter && attStatusFilter !== 'TIDAK_HADIR' && s.status !== attStatusFilter) return false;
+      if (attStatusFilter === 'TIDAK_HADIR') return false;
       return true;
     });
-  }, [summaries, workerByCode, osFilter, typeFilter]);
+  }, [summaries, workerByCode, osFilter, typeFilter, shiftFilter, attStatusFilter]);
 
   const presentCodes = useMemo(
     () => new Set(filteredSummaries.map((s) => s.worker_code)),
@@ -635,7 +645,7 @@ export default function FactoryAttendanceDashboard() {
             <Select
               allowClear
               placeholder="Semua Tipe"
-              style={{ width: 145 }}
+              style={{ width: 135 }}
               value={typeFilter}
               onChange={setTypeFilter}
               options={[
@@ -643,6 +653,35 @@ export default function FactoryAttendanceDashboard() {
                 { value: 'BORONGAN', label: 'Borongan' },
                 { value: 'NON_STAF', label: 'Non Staf' },
               ]}
+            />
+            <Select
+              allowClear
+              showSearch
+              placeholder="Semua Shift"
+              style={{ width: 140 }}
+              value={shiftFilter}
+              onChange={setShiftFilter}
+              options={shiftOptions}
+            />
+            <Select
+              allowClear
+              placeholder="Status Hadir"
+              style={{ width: 145 }}
+              value={attStatusFilter}
+              onChange={setAttStatusFilter}
+              options={[
+                { value: 'LENGKAP', label: 'Lengkap' },
+                { value: 'BELUM_PULANG', label: 'Belum Pulang' },
+                { value: 'PULANG_AWAL', label: 'Pulang Awal' },
+                { value: 'TIDAK_HADIR', label: 'Tidak Hadir' },
+              ]}
+            />
+            <Input
+              allowClear
+              placeholder="Cari nama / kode / bagian..."
+              style={{ width: 195 }}
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
             />
             <Button icon={<ReloadOutlined />} loading={loading} onClick={fetchAll}>
               Refresh
@@ -789,8 +828,8 @@ export default function FactoryAttendanceDashboard() {
         <Col xs={24} lg={14}>
           <Card
             size="small"
-            title="Kehadiran per Bagian / Line (Top 8)"
-            style={{ borderRadius: 12, height: '100%' }}
+            title="Kehadiran per Bagian"
+            style={{ borderRadius: 10, height: '100%' }}
           >
             <Row gutter={[12, 8]}>
               {deptBreakdown.map((d) => (

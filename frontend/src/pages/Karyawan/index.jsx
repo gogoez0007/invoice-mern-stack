@@ -1,4 +1,5 @@
-import { Switch, Tag, message, Popconfirm, Space } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import { Switch, Tag, message, Popconfirm, Space, Select, Button, Card } from 'antd';
 import CrudModule from '@/modules/CrudModule/CrudModule';
 import DynamicForm from '@/forms/DynamicForm';
 import { fields } from './config';
@@ -7,15 +8,168 @@ import { useDispatch } from 'react-redux';
 import { crud } from '@/redux/crud/actions';
 import axios from 'axios';
 import { API_BASE_URL } from '@/config/serverApiConfig';
+import { leaveApprovalService } from '@/request/leaveApprovalService';
 
 export default function Karyawan() {
   const translate = useLanguage();
   const dispatch = useDispatch();
   const entity = 'employees';
 
+  const [filterOpts, setFilterOpts] = useState({
+    work_units: [],
+    entitas: [],
+    departments: [],
+    positions: [],
+    locations: [],
+    shifts: [],
+  });
+  const [workUnitIds, setWorkUnitIds] = useState([]);
+  const [entitasIds, setEntitasIds] = useState([]);
+  const [isActiveFilter, setIsActiveFilter] = useState(undefined);
+  const [locationId, setLocationId] = useState(undefined);
+  const [shiftId, setShiftId] = useState(undefined);
+  const [department, setDepartment] = useState(undefined);
+  const [position, setPosition] = useState(undefined);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await leaveApprovalService.getFilterOptions();
+        if (mounted && res?.success && res.result) {
+          setFilterOpts({
+            work_units: res.result.work_units || [],
+            entitas: res.result.entitas || [],
+            departments: res.result.departments || [],
+            positions: res.result.positions || [],
+            locations: res.result.locations || [],
+            shifts: res.result.shifts || [],
+          });
+        }
+      } catch (err) {
+        console.warn('Gagal memuat opsi filter karyawan:', err);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const extraQueryParams = useMemo(() => {
+    const p = {};
+    if (workUnitIds.length) p.work_unit_ids = workUnitIds.join(',');
+    if (entitasIds.length) p.entitas_ids = entitasIds.join(',');
+    if (isActiveFilter !== undefined) p.is_active = isActiveFilter;
+    if (locationId) p.location_id = locationId;
+    if (shiftId) p.shift_id = shiftId;
+    if (department) p.department = department;
+    if (position) p.position = position;
+    return p;
+  }, [workUnitIds, entitasIds, isActiveFilter, locationId, shiftId, department, position]);
+
+  useEffect(() => {
+    dispatch(crud.list({ entity: 'employees', options: { page: 1, items: 10, ...extraQueryParams } }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extraQueryParams]);
+
+  const filterBar = (
+    <Card size="small" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10 }}>
+      <Space wrap size={8}>
+        <Select
+          mode="multiple"
+          allowClear
+          showSearch
+          maxTagCount="responsive"
+          optionFilterProp="label"
+          placeholder="Filter Work Unit"
+          value={workUnitIds}
+          onChange={setWorkUnitIds}
+          options={filterOpts.work_units.map((w) => ({ label: w.name, value: w.id }))}
+          style={{ minWidth: 185 }}
+        />
+        <Select
+          mode="multiple"
+          allowClear
+          showSearch
+          maxTagCount="responsive"
+          optionFilterProp="label"
+          placeholder="Filter Entitas"
+          value={entitasIds}
+          onChange={setEntitasIds}
+          options={filterOpts.entitas.map((e) => ({ label: e.name, value: e.id }))}
+          style={{ minWidth: 170 }}
+        />
+        <Select
+          allowClear
+          placeholder="Status Karyawan"
+          value={isActiveFilter}
+          onChange={setIsActiveFilter}
+          options={[
+            { label: 'Aktif Bekerja', value: '1' },
+            { label: 'Non-Aktif / OFF', value: '0' },
+          ]}
+          style={{ width: 150 }}
+        />
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          placeholder="Lokasi"
+          value={locationId}
+          onChange={setLocationId}
+          options={filterOpts.locations.map((l) => ({ label: l.name, value: l.id }))}
+          style={{ width: 155 }}
+        />
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          placeholder="Shift"
+          value={shiftId}
+          onChange={setShiftId}
+          options={filterOpts.shifts.map((s) => ({ label: s.name, value: s.id }))}
+          style={{ width: 155 }}
+        />
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          placeholder="Departemen"
+          value={department}
+          onChange={setDepartment}
+          options={filterOpts.departments.map((d) => ({ label: d, value: d }))}
+          style={{ width: 160 }}
+        />
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          placeholder="Posisi"
+          value={position}
+          onChange={setPosition}
+          options={filterOpts.positions.map((p) => ({ label: p, value: p }))}
+          style={{ width: 165 }}
+        />
+        <Button
+          onClick={() => {
+            setWorkUnitIds([]);
+            setEntitasIds([]);
+            setIsActiveFilter(undefined);
+            setLocationId(undefined);
+            setShiftId(undefined);
+            setDepartment(undefined);
+            setPosition(undefined);
+          }}
+        >
+          Reset
+        </Button>
+      </Space>
+    </Card>
+  );
+
   const searchConfig = {
-    displayLabels: ['name'],
-    searchFields: 'name',
+    displayLabels: ['name', 'username', 'position'],
+    searchFields: 'name,username,position,department',
   };
   const deleteModalLabels = ['name'];
 
@@ -29,7 +183,7 @@ export default function Karyawan() {
           res.data.message ||
             `Status karyawan ${record.name} berhasil diubah menjadi ${checked ? 'Aktif' : 'Non-Aktif'}.`
         );
-        dispatch(crud.list({ entity: 'employees' }));
+        dispatch(crud.list({ entity: 'employees', options: { page: 1, items: 10, ...extraQueryParams } }));
       }
     } catch (err) {
       message.error(
@@ -56,6 +210,16 @@ export default function Karyawan() {
       dataIndex: 'position',
     },
     {
+      title: 'Entitas',
+      dataIndex: 'nama_entitas',
+      render: (val) => (val ? <Tag color="geekblue">{val}</Tag> : '-'),
+    },
+    {
+      title: 'Work Unit',
+      dataIndex: 'work_unit_name',
+      render: (val) => (val ? <Tag color={val === 'Other' ? 'orange' : 'cyan'}>{val}</Tag> : '-'),
+    },
+    {
       title: 'Lokasi',
       dataIndex: 'lokasi',
     },
@@ -64,7 +228,7 @@ export default function Karyawan() {
       dataIndex: 'shift',
     },
     {
-      title: 'Status Karyawan (ON / OFF)',
+      title: 'Status Karyawan',
       dataIndex: 'is_active',
       align: 'center',
       render: (status, record) => {
@@ -108,12 +272,24 @@ export default function Karyawan() {
     entity,
     ...Labels,
   };
+  const readColumns = [
+    { title: 'Nama Karyawan', dataIndex: 'name' },
+    { title: 'Posisi', dataIndex: 'position' },
+    { title: 'Entitas', dataIndex: 'nama_entitas' },
+    { title: 'Work Unit', dataIndex: 'work_unit_name' },
+    { title: 'Lokasi', dataIndex: 'lokasi' },
+    { title: 'Shift', dataIndex: 'shift' },
+  ];
+
   const config = {
     ...configPage,
     dataTableColumns,
+    readColumns,
     fields: null, // Mengarahkan DataTable menggunakan kolom kustom berfitur switch status ON/OFF
     searchConfig,
     deleteModalLabels,
+    filterBar,
+    extraQueryParams,
   };
 
   return (

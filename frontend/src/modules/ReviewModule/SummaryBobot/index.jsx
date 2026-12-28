@@ -35,6 +35,8 @@ import {
 import dayjs from "dayjs";
 import * as XLSX from "xlsx";
 import { fetchReviewSummary } from "@/request/tradeClient";
+import { TRADE_API_BASE_URL } from "@/config/serverApiConfig";
+import YearlyExcelExportButton from "@/components/YearlyExcelExportButton";
 
 const { Title, Text } = Typography;
 
@@ -123,6 +125,7 @@ export default function BongkarReport() {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchText, setSearchText] = useState("");
+  const [selisihCategory, setSelisihCategory] = useState("all"); // 'all' | 'good' | 'mid' | 'low'
   const [chartSort, setChartSort] = useState("volume"); // 'volume' | 'highest' | 'lowest'
   const [pageSize, setPageSize] = useState(10);
 
@@ -156,12 +159,22 @@ export default function BongkarReport() {
 
   const filteredData = useMemo(() => {
     const q = searchText.trim().toLowerCase();
-    if (!q) return data;
-    return data.filter((row) =>
-      [row.nopol, row.tambak, row.nama_pabrik, row.staff, row.tanggal_panen, row.tanggal_bongkar]
-        .some((val) => String(val || "").toLowerCase().includes(q))
-    );
-  }, [data, searchText]);
+    return data.filter((row) => {
+      if (q) {
+        const hit = [row.nopol, row.tambak, row.nama_pabrik, row.staff, row.tanggal_panen, row.tanggal_bongkar]
+          .some((val) => String(val || "").toLowerCase().includes(q));
+        if (!hit) return false;
+      }
+      if (selisihCategory !== "all") {
+        const pct = parseFloat(row.selisih_persen);
+        if (Number.isNaN(pct)) return false;
+        if (selisihCategory === "good" && !(pct > 10)) return false;
+        if (selisihCategory === "mid" && !(pct >= 5 && pct <= 10)) return false;
+        if (selisihCategory === "low" && !(pct < 5)) return false;
+      }
+      return true;
+    });
+  }, [data, searchText, selisihCategory]);
 
   const kpi = useMemo(() => {
     let totalPanenKg = 0;
@@ -443,8 +456,18 @@ export default function BongkarReport() {
               disabled={filteredData.length === 0}
               style={{ color: "#15803d", borderColor: "#86efac", fontWeight: 600 }}
             >
-              Export Excel
+              Export Tabel
             </Button>
+            <YearlyExcelExportButton
+              baseUrl={TRADE_API_BASE_URL}
+              endpoint="review/export-yearly"
+              yearsEndpoint="panen/available-years"
+              filePrefix="Laporan_Analisa_Rendeman_Yearly"
+              modalTitle="Download Laporan Analisa Rendeman (Yearly Excel)"
+              description="File Excel berisi Summary & Chart Tahunan/Bulanan, Rendeman per Pabrik, serta sheet Per Tambak, Per Pabrik, Per Nopol, dan Detail Per Panen."
+              defaultYear={periodDate.year()}
+              countLabel="batch"
+            />
           </div>
         </div>
 
@@ -473,7 +496,18 @@ export default function BongkarReport() {
             placeholder="Cari tambak, pabrik, nopol, staff..."
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
-            style={{ flex: 1, minWidth: 220, maxWidth: 340 }}
+            style={{ flex: 1, minWidth: 220, maxWidth: 320 }}
+          />
+          <Select
+            value={selisihCategory}
+            onChange={setSelisihCategory}
+            style={{ width: 170 }}
+            options={[
+              { value: "all", label: "Semua Rendeman" },
+              { value: "good", label: "Tinggi (> 10%)" },
+              { value: "mid", label: "Sedang (5–10%)" },
+              { value: "low", label: "Rendah (< 5%)" },
+            ]}
           />
           <Button
             type="primary"

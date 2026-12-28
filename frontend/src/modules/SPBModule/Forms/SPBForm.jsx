@@ -10,9 +10,10 @@ import {
 import { useNavigate } from 'react-router-dom';
 import CompanySelect from '../CompanySelect';
 import dayjs from 'dayjs';
+import PageHeaderBanner from '@/components/PageHeaderBanner';
 
 const { RangePicker } = DatePicker;
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 // === Formatting angka (tanpa currency) ===
 const nfID = new Intl.NumberFormat('id-ID');
@@ -33,7 +34,7 @@ export default function SPBForm({
     initialValues,
     onSubmit,
     submitText = 'Simpan',
-    title = 'Permintaan Barang (SPB)'
+    title = 'Permintaan Barang'
 }) {
     const navigate = useNavigate();
 
@@ -73,48 +74,27 @@ export default function SPBForm({
                 });
             }}
         >
-            {/* ===== PAGE HEADER (Colorful) ===== */}
-            <Card
-                className="shadow-sm"
-                style={{
-                    marginBottom: 16,
-                    borderRadius: 12,
-                    background: 'linear-gradient(135deg, #6366F1 0%, #06B6D4 100%)',
-                    color: '#fff',
-                }}
-                bodyStyle={{ padding: 16 }}
-            >
-                <Row justify="space-between" align="middle" gutter={[12, 12]}>
-                    <Col xs={24} sm={16}>
-                        <Space size={12} align="center" wrap>
-                            <Button
-                                ghost
-                                icon={<ArrowLeftOutlined />}
-                                onClick={() => navigate(-1)}
-                            >
-                                Kembali
-                            </Button>
-                            <Space size={10}>
-                                <FileTextOutlined />
-                                <Title level={4} style={{ margin: 0, color: '#fff' }}>{title}</Title>
-                            </Space>
-                        </Space>
-                    </Col>
-                    <Col xs={24} sm={8} style={{ textAlign: 'right' }}>
-                        <Button type="primary" htmlType="submit" size="large" block={false}>
+            <PageHeaderBanner
+                icon={<FileTextOutlined />}
+                title={title}
+                extra={
+                    <>
+                        <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)}>
+                            Kembali
+                        </Button>
+                        <Button type="primary" htmlType="submit">
                             {submitText}
                         </Button>
-                    </Col>
-                </Row>
-            </Card>
+                    </>
+                }
+            />
 
             {/* ===== HEADER INFORMASI SPB ===== */}
             <Card
-                className="shadow-sm"
-                style={{ marginBottom: 16, borderRadius: 12, borderTop: '3px solid #22d3ee' }}
+                style={{ marginBottom: 16, borderTop: '3px solid #339393' }}
                 title={
                     <Space>
-                        <FileTextOutlined style={{ color: '#0ea5e9' }} />
+                        <FileTextOutlined style={{ color: '#339393' }} />
                         <Text strong>Header Informasi</Text>
                     </Space>
                 }
@@ -157,7 +137,7 @@ export default function SPBForm({
                     <Col xs={24} md={12}>
                         <Form.Item
                             name="tanggal_range"
-                            label={<Space size={6}><CalendarOutlined />Tanggal Kirim (Awal–Akhir)</Space>}
+                            label={<Space size={6}><CalendarOutlined />Tanggal Kirim</Space>}
                             rules={[{ required: true, message: 'Tanggal kirim wajib' }]}
                         >
                             <RangePicker style={{ width: '100%' }} />
@@ -168,11 +148,10 @@ export default function SPBForm({
 
             {/* ===== DETAIL PERMINTAAN BARANG ===== */}
             <Card
-                className="shadow-sm"
-                style={{ borderRadius: 12, borderTop: '3px solid #34d399' }}
+                style={{ borderTop: '3px solid #339393' }}
                 title={
                     <Space>
-                        <InboxOutlined style={{ color: '#10b981' }} />
+                        <InboxOutlined style={{ color: '#339393' }} />
                         <Text strong>Detail Permintaan Barang</Text>
                     </Space>
                 }

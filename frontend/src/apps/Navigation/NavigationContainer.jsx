@@ -72,6 +72,7 @@ const pathToMenuKey = (pathname) => {
 
     { prefix: 'perusahaan', key: 'perusahaan' },
     { prefix: 'entitas', key: 'entitas' },
+    { prefix: 'work-units', key: 'work_units' },
     { prefix: 'lokasi', key: 'lokasi' },
     { prefix: 'role-access', key: 'role_access' },
   ];
@@ -96,15 +97,15 @@ const getMenuItems = (translate) => [
       },
       {
         key: 'dashboard_panen',
-        label: <Link to="/dashboard_panen">Panen</Link>,
+        label: <Link to="/dashboard_panen">Panen/Pembelian</Link>,
       },
       {
         key: 'dashboard_bongkar',
-        label: <Link to="/dashboard_bongkar">Bongkar</Link>,
+        label: <Link to="/dashboard_bongkar">Bongkar/Penjualan</Link>,
       },
       {
         key: 'summary_percentage',
-        label: <Link to="/review/summary_percentage">Analisa randeman (%)</Link>,
+        label: <Link to="/review/summary_percentage">Analisa Randeman</Link>,
       },
       {
         key: 'productivity',
@@ -163,7 +164,7 @@ const getMenuItems = (translate) => [
           },
           {
             key: 'spb/list',
-            label: <Link to="/spb">Permintaan Barang (SPB)</Link>,
+            label: <Link to="/spb">Daftar SPB</Link>,
           },
         ],
       },
@@ -235,7 +236,7 @@ const getMenuItems = (translate) => [
           },
           {
             key: 'manage_employee',
-            label: <Link to="/employee/manage">HR & Attendance</Link>,
+            label: <Link to="/employee/manage">Onboard Karyawan</Link>,
           },
           {
             key: 'off_schedules',
@@ -247,7 +248,7 @@ const getMenuItems = (translate) => [
           },
           {
             key: 'tarik_absen',
-            label: <Link to="/tarik-absen">Report HR</Link>,
+            label: <Link to="/tarik-absen">Laporan HR</Link>,
           },
         ],
       },
@@ -322,11 +323,15 @@ const getMenuItems = (translate) => [
     children: [
       {
         key: 'perusahaan',
-        label: <Link to="/perusahaan">Master Perusahaan (PT/Legal)</Link>,
+        label: <Link to="/perusahaan">Master Perusahaan</Link>,
       },
       {
         key: 'entitas',
-        label: <Link to="/entitas">Master Entitas (Cabang/Unit)</Link>,
+        label: <Link to="/entitas">Master Entitas</Link>,
+      },
+      {
+        key: 'work_units',
+        label: <Link to="/work-units">Master Work Unit</Link>,
       },
       {
         key: 'lokasi',
@@ -529,7 +534,7 @@ function Sidebar() {
                 const parsed = JSON.parse(authStr);
                 parsed.current.allowed_menu_codes = data.result.allowed_menu_codes;
                 parsed.current.role_group = data.result.role_group;
-                parsed.current.entity_scope = data.result.entity_scope;
+                parsed.current.work_unit_scope = data.result.work_unit_scope || null;
                 window.localStorage.setItem('auth', JSON.stringify(parsed));
               }
             } catch (_) {}

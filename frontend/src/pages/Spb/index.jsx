@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-    Button, Input, Space, Table, Popconfirm, message, Card, Tag, Typography
+    Button, Input, Space, Table, Popconfirm, message, Card, Tag, Typography, Select, DatePicker
 } from "antd";
 import {
     PlusOutlined, ReloadOutlined, SearchOutlined,
@@ -10,8 +10,9 @@ import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import { Link } from 'react-router-dom';
 import { tradeRequest } from "@/request/tradeClient";
+import PageHeaderBanner from "@/components/PageHeaderBanner";
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 // === formatter angka (tanpa currency) ===
 const nfID = new Intl.NumberFormat("id-ID");
@@ -26,6 +27,8 @@ export default function SPBIndex() {
     const [rows, setRows] = useState([]);
     const [meta, setMeta] = useState({ page: 1, pageSize: 10, total: 0 });
     const [q, setQ] = useState("");
+    const [companyFilter, setCompanyFilter] = useState(null);
+    const [dateRange, setDateRange] = useState(null);
 
     const fetchData = async (page = meta.page, pageSize = meta.pageSize, keyword = q) => {
         try {
@@ -53,6 +56,23 @@ export default function SPBIndex() {
         fetchData(1, meta.pageSize, "");
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    const companyOptions = useMemo(() => {
+        const set = new Set(rows.map((r) => r.perusahaan_nama).filter(Boolean));
+        return Array.from(set).sort().map((p) => ({ label: p, value: p }));
+    }, [rows]);
+
+    const filteredRows = useMemo(() => {
+        return rows.filter((r) => {
+            if (companyFilter && r.perusahaan_nama !== companyFilter) return false;
+            if (dateRange && dateRange[0] && dateRange[1]) {
+                const d = r.tanggal_kirim_awal ? dayjs(r.tanggal_kirim_awal) : null;
+                if (!d || !d.isValid()) return false;
+                if (d.isBefore(dateRange[0], "day") || d.isAfter(dateRange[1], "day")) return false;
+            }
+            return true;
+        });
+    }, [rows, companyFilter, dateRange]);
 
     const columns = useMemo(
         () => [
@@ -136,38 +156,20 @@ export default function SPBIndex() {
 
     return (
         <>
-            {/* Page Header (judul + ikon, colorful) */}
-            <Card
-                className="shadow-sm"
-                style={{
-                    marginBottom: 16,
-                    borderRadius: 12,
-                    background: "linear-gradient(135deg, #4F46E5 0%, #06B6D4 100%)",
-                    color: "#fff",
-                }}
-                bodyStyle={{ padding: 16 }}
-            >
-                <Space align="center" size={12} style={{ width: "100%", justifyContent: "space-between" }}>
-                    <Space size={12}>
-                        <FileTextOutlined />
-                        <Title level={4} style={{ margin: 0, color: "#fff" }}>
-                            Permintaan Barang (SPB)
-                        </Title>
-                    </Space>
-                    <Button
-                        ghost
-                        icon={<ArrowLeftOutlined />}
-                        onClick={() => navigate(-1)}
-                    >
+            <PageHeaderBanner
+                icon={<FileTextOutlined />}
+                title="Permintaan Barang"
+                extra={
+                    <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)}>
                         Kembali
                     </Button>
-                </Space>
-            </Card>
+                }
+            />
 
             {/* Toolbar + Tabel */}
-            <Card className="shadow-sm" style={{ borderRadius: 12 }}>
-                <Space style={{ marginBottom: 16, width: "100%", justifyContent: "space-between" }}>
-                    <Space>
+            <Card>
+                <Space wrap style={{ marginBottom: 16, width: "100%", justifyContent: "space-between" }}>
+                    <Space wrap>
                         <Input.Search
                             placeholder="Cari No SPB atau Perusahaan…"
                             allowClear
@@ -176,24 +178,41 @@ export default function SPBIndex() {
                                 setQ(val);
                                 fetchData(1, meta.pageSize, val);
                             }}
-                            style={{ width: 320 }}
+                            style={{ width: 260 }}
                         />
-                        <Button icon={<ReloadOutlined />} onClick={() => fetchData(meta.page, meta.pageSize, q)}>
+                        <Select
+                            allowClear
+                            showSearch
+                            placeholder="Perusahaan"
+                            value={companyFilter}
+                            onChange={setCompanyFilter}
+                            options={companyOptions}
+                            style={{ width: 185 }}
+                        />
+                        <DatePicker.RangePicker
+                            value={dateRange}
+                            onChange={setDateRange}
+                            format="DD/MM/YYYY"
+                            placeholder={["Kirim Awal", "Kirim Akhir"]}
+                        />
+                        <Button icon={<ReloadOutlined />} onClick={() => { setCompanyFilter(null); setDateRange(null); fetchData(meta.page, meta.pageSize, q); }}>
                             Reload
                         </Button>
                     </Space>
-                    <Link to="/spb/analytics">
-                        <Button icon={<BarChartOutlined />}>Analitik Kontrak</Button>
-                    </Link>
-                    <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate("/spb/create")}>
-                        Tambah SPB
-                    </Button>
+                    <Space>
+                        <Link to="/spb/analytics">
+                            <Button icon={<BarChartOutlined />}>Analitik Kontrak</Button>
+                        </Link>
+                        <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate("/spb/create")}>
+                            Tambah SPB
+                        </Button>
+                    </Space>
                 </Space>
 
                 <Table
                     rowKey="id"
                     columns={columns}
-                    dataSource={rows}
+                    dataSource={filteredRows}
                     loading={loading}
                     pagination={{
                         current: meta.page,

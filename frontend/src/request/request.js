@@ -346,17 +346,28 @@ const request = {
     }
   },
 
-  attendance_daily_detail: async ({ date, entitas_ids } = {}) => {
+  attendance_daily_detail: async ({ date, work_unit_ids } = {}) => {
     try {
       includeToken();
       let query = '?date=' + (date || '');
-      if (entitas_ids) {
-        query += '&entitas_ids=' + entitas_ids;
+      if (work_unit_ids) {
+        query += '&work_unit_ids=' + work_unit_ids;
       }
       const response = await axios.get('attendance/daily_detail' + query);
       return response.data;
     } catch (error) {
       return errorHandler(error);
+    }
+  },
+
+  get_work_units: async () => {
+    try {
+      includeToken();
+      const response = await axios.get('work-units');
+      return response.data?.result || [];
+    } catch (error) {
+      console.warn('Failed to fetch work units list:', error);
+      return [];
     }
   },
 
