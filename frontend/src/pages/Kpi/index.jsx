@@ -31,17 +31,25 @@ export default function bongkar() {
     let mounted = true;
     (async () => {
       try {
-        const res = await leaveApprovalService.getFilterOptions();
+        const params = {};
+        if (workUnitIds.length) params.work_unit_ids = workUnitIds.join(',');
+        const res = await leaveApprovalService.getFilterOptions(params);
         if (mounted && res?.success && res.result) {
+          const r = res.result;
           setFilterOpts({
-            work_units: res.result.work_units || [],
-            entitas: res.result.entitas || [],
+            work_units: r.work_units || [],
+            entitas: r.entitas || [],
+          });
+          const validEnt = new Set((r.entitas || []).map((e) => Number(e.id)));
+          setEntitasIds((prev) => {
+            const next = prev.filter((id) => validEnt.has(Number(id)));
+            return next.length === prev.length ? prev : next;
           });
         }
       } catch (_) {}
     })();
     return () => { mounted = false; };
-  }, []);
+  }, [workUnitIds]);
 
   const extraQueryParams = useMemo(() => {
     const p = {};

@@ -9,6 +9,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { API_BASE_URL } from "@/config/serverApiConfig";
+import { leaveApprovalService } from "@/request/leaveApprovalService";
 import storePersist from "@/redux/storePersist";
 import dayjs from "dayjs";
 import "dayjs/locale/id";
@@ -405,10 +406,40 @@ export default function ShiftScheduleMonthlyEditor() {
         setChanges(prev => ({ ...prev, [cellKey(user_id, dObj.dateStr)]: newShiftId }));
     };
 
+    // Cascade HR Entitas dropdown strictly by selected Work Unit(s)
+    useEffect(() => {
+        let mounted = true;
+        (async () => {
+            try {
+                const wuList = Array.isArray(entitasId) ? entitasId : (entitasId ? [entitasId] : []);
+                const params = wuList.length ? { work_unit_ids: wuList.join(",") } : {};
+                const res = await leaveApprovalService.getFilterOptions(params);
+                if (mounted && res?.success && res.result) {
+                    const nextEnt = res.result.entitas || [];
+                    setHrEntitasOptions(nextEnt.map((e) => ({ value: e.id, label: e.name })));
+                    const validEnt = new Set(nextEnt.map((e) => Number(e.id)));
+                    setHrEntitasFilter((prev) => {
+                        const next = prev.filter((id) => validEnt.has(Number(id)));
+                        return next.length === prev.length ? prev : next;
+                    });
+                }
+            } catch (_) {}
+        })();
+        return () => { mounted = false; };
+    }, [entitasId]);
+
     const positionOptions = useMemo(() => {
-        const s = new Set(rows.map((r) => r.position).filter(Boolean));
+        const scopedRows = hrEntitasFilter.length
+            ? rows.filter((r) => hrEntitasFilter.includes(Number(r.entitas_id)))
+            : rows;
+        const s = new Set(scopedRows.map((r) => r.position).filter(Boolean));
         return Array.from(s).sort().map((p) => ({ label: p, value: p }));
-    }, [rows]);
+    }, [rows, hrEntitasFilter]);
+
+    useEffect(() => {
+        const valid = new Set(positionOptions.map((o) => o.value));
+        setPositionFilter((prev) => (prev && !valid.has(prev) ? undefined : prev));
+    }, [positionOptions]);
 
     const filteredRows = useMemo(() => {
         const q = staffSearch.trim().toLowerCase();

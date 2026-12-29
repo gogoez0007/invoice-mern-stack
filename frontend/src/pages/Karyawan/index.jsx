@@ -35,16 +35,34 @@ export default function Karyawan() {
     let mounted = true;
     (async () => {
       try {
-        const res = await leaveApprovalService.getFilterOptions();
+        const params = {};
+        if (workUnitIds.length) params.work_unit_ids = workUnitIds.join(',');
+        if (entitasIds.length) params.entitas_ids = entitasIds.join(',');
+        if (department) params.department = department;
+        const res = await leaveApprovalService.getFilterOptions(params);
         if (mounted && res?.success && res.result) {
+          const r = res.result;
           setFilterOpts({
-            work_units: res.result.work_units || [],
-            entitas: res.result.entitas || [],
-            departments: res.result.departments || [],
-            positions: res.result.positions || [],
-            locations: res.result.locations || [],
-            shifts: res.result.shifts || [],
+            work_units: r.work_units || [],
+            entitas: r.entitas || [],
+            departments: r.departments || [],
+            positions: r.positions || [],
+            locations: r.locations || [],
+            shifts: r.shifts || [],
           });
+          const validEnt = new Set((r.entitas || []).map((e) => Number(e.id)));
+          setEntitasIds((prev) => {
+            const next = prev.filter((id) => validEnt.has(Number(id)));
+            return next.length === prev.length ? prev : next;
+          });
+          const validDept = new Set(r.departments || []);
+          setDepartment((prev) => (prev && !validDept.has(prev) ? undefined : prev));
+          const validPos = new Set(r.positions || []);
+          setPosition((prev) => (prev && !validPos.has(prev) ? undefined : prev));
+          const validLoc = new Set((r.locations || []).map((l) => Number(l.id)));
+          setLocationId((prev) => (prev && !validLoc.has(Number(prev)) ? undefined : prev));
+          const validShift = new Set((r.shifts || []).map((s) => Number(s.id)));
+          setShiftId((prev) => (prev && !validShift.has(Number(prev)) ? undefined : prev));
         }
       } catch (err) {
         console.warn('Gagal memuat opsi filter karyawan:', err);
@@ -53,7 +71,7 @@ export default function Karyawan() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [workUnitIds, entitasIds, department]);
 
   const extraQueryParams = useMemo(() => {
     const p = {};

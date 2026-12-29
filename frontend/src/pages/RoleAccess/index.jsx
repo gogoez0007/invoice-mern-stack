@@ -311,14 +311,23 @@ export default function RoleAccessPage() {
   };
 
   const entitasOptions = useMemo(() => {
+    const scoped = filterWorkUnitId
+      ? users.filter((u) => Number(u.work_unit_id) === Number(filterWorkUnitId))
+      : users;
     const map = new Map();
-    users.forEach((u) => {
+    scoped.forEach((u) => {
       if (u.entitas_id && u.entitas_name) map.set(Number(u.entitas_id), u.entitas_name);
     });
     return Array.from(map.entries())
       .sort((a, b) => a[1].localeCompare(b[1]))
       .map(([value, label]) => ({ value, label }));
-  }, [users]);
+  }, [users, filterWorkUnitId]);
+
+  useEffect(() => {
+    if (filterEntitasId && !entitasOptions.some((o) => Number(o.value) === Number(filterEntitasId))) {
+      setFilterEntitasId(null);
+    }
+  }, [entitasOptions, filterEntitasId]);
 
   const filteredRoleGroups = useMemo(() => {
     const q = searchRoleText.trim().toLowerCase();

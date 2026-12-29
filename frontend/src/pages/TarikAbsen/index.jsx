@@ -74,13 +74,11 @@ export default function TarikAbsenPage() {
   const { isMobile } = useResponsive();
   const [activeTab, setActiveTab] = useState('attendance'); // 'attendance' | 'employee' | 'monthly_recap'
 
-  // ===================== SHARED FILTER OPTIONS (RBAC-SCOPED FROM DB) =====================
-  const [filterOpts, setFilterOpts] = useState({
-    work_units: [],
-    entitas: [],
-    departments: [],
-    positions: [],
-  });
+  // ===================== SHARED FILTER OPTIONS (RBAC-SCOPED & CASCADING FROM DB) =====================
+  const [workUnitList, setWorkUnitList] = useState([]);
+  const [attFilterOpts, setAttFilterOpts] = useState({ entitas: [], departments: [] });
+  const [empFilterOpts, setEmpFilterOpts] = useState({ entitas: [], departments: [], positions: [] });
+  const [monthFilterOpts, setMonthFilterOpts] = useState({ entitas: [], departments: [] });
 
   useEffect(() => {
     let mounted = true;
@@ -88,12 +86,11 @@ export default function TarikAbsenPage() {
       try {
         const res = await leaveApprovalService.getFilterOptions();
         if (mounted && res?.success && res.result) {
-          setFilterOpts({
-            work_units: res.result.work_units || [],
-            entitas: res.result.entitas || [],
-            departments: res.result.departments || [],
-            positions: res.result.positions || [],
-          });
+          const r = res.result;
+          setWorkUnitList(r.work_units || []);
+          setAttFilterOpts({ entitas: r.entitas || [], departments: r.departments || [] });
+          setEmpFilterOpts({ entitas: r.entitas || [], departments: r.departments || [], positions: r.positions || [] });
+          setMonthFilterOpts({ entitas: r.entitas || [], departments: r.departments || [] });
         }
       } catch (err) {
         console.warn('Gagal memuat opsi filter Laporan HR:', err);
@@ -142,13 +139,99 @@ export default function TarikAbsenPage() {
   const [monthDownloading, setMonthDownloading] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const workUnitOptions = filterOpts.work_units.map((w) => ({ label: w.name, value: w.id }));
-  const entitasOptions = filterOpts.entitas.map((e) => ({ label: e.name, value: e.id }));
-  const departmentOptions = [
+  // Per-tab cascading filter options (Work Unit -> Entitas -> Departemen -> Posisi)
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const params = {};
+        if (attWorkUnitIds.length) params.work_unit_ids = attWorkUnitIds.join(',');
+        if (attEntitasIds.length) params.entitas_ids = attEntitasIds.join(',');
+        const res = await leaveApprovalService.getFilterOptions(params);
+        if (mounted && res?.success && res.result) {
+          const r = res.result;
+          setAttFilterOpts({ entitas: r.entitas || [], departments: r.departments || [] });
+          const validEnt = new Set((r.entitas || []).map((e) => Number(e.id)));
+          setAttEntitasIds((prev) => {
+            const next = prev.filter((id) => validEnt.has(Number(id)));
+            return next.length === prev.length ? prev : next;
+          });
+          const validDept = new Set(r.departments || []);
+          setAttDept((prev) => (prev !== 'all' && !validDept.has(prev) ? 'all' : prev));
+        }
+      } catch (_) {}
+    })();
+    return () => { mounted = false; };
+  }, [attWorkUnitIds, attEntitasIds]);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const params = {};
+        if (empWorkUnitIds.length) params.work_unit_ids = empWorkUnitIds.join(',');
+        if (empEntitasIds.length) params.entitas_ids = empEntitasIds.join(',');
+        if (empDept && empDept !== 'all') params.department = empDept;
+        const res = await leaveApprovalService.getFilterOptions(params);
+        if (mounted && res?.success && res.result) {
+          const r = res.result;
+          setEmpFilterOpts({ entitas: r.entitas || [], departments: r.departments || [], positions: r.positions || [] });
+          const validEnt = new Set((r.entitas || []).map((e) => Number(e.id)));
+          setEmpEntitasIds((prev) => {
+            const next = prev.filter((id) => validEnt.has(Number(id)));
+            return next.length === prev.length ? prev : next;
+          });
+          const validDept = new Set(r.departments || []);
+          setEmpDept((prev) => (prev !== 'all' && !validDept.has(prev) ? 'all' : prev));
+          const validPos = new Set(r.positions || []);
+          setEmpPosition((prev) => (prev && !validPos.has(prev) ? undefined : prev));
+        }
+      } catch (_) {}
+    })();
+    return () => { mounted = false; };
+  }, [empWorkUnitIds, empEntitasIds, empDept]);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const params = {};
+        if (monthWorkUnitIds.length) params.work_unit_ids = monthWorkUnitIds.join(',');
+        if (monthEntitasIds.length) params.entitas_ids = monthEntitasIds.join(',');
+        const res = await leaveApprovalService.getFilterOptions(params);
+        if (mounted && res?.success && res.result) {
+          const r = res.result;
+          setMonthFilterOpts({ entitas: r.entitas || [], departments: r.departments || [] });
+          const validEnt = new Set((r.entitas || []).map((e) => Number(e.id)));
+          setMonthEntitasIds((prev) => {
+            const next = prev.filter((id) => validEnt.has(Number(id)));
+            return next.length === prev.length ? prev : next;
+          });
+          const validDept = new Set(r.departments || []);
+          setMonthDept((prev) => (prev !== 'all' && !validDept.has(prev) ? 'all' : prev));
+        }
+      } catch (_) {}
+    })();
+    return () => { mounted = false; };
+  }, [monthWorkUnitIds, monthEntitasIds]);
+
+  const workUnitOptions = workUnitList.map((w) => ({ label: w.name, value: w.id }));
+  const attEntitasOptions = attFilterOpts.entitas.map((e) => ({ label: e.name, value: e.id }));
+  const attDeptOptions = [
     { label: 'Semua Departemen', value: 'all' },
-    ...filterOpts.departments.map((d) => ({ label: d, value: d })),
+    ...attFilterOpts.departments.map((d) => ({ label: d, value: d })),
   ];
-  const positionOptions = filterOpts.positions.map((p) => ({ label: p, value: p }));
+  const empEntitasOptions = empFilterOpts.entitas.map((e) => ({ label: e.name, value: e.id }));
+  const empDeptOptions = [
+    { label: 'Semua Departemen', value: 'all' },
+    ...empFilterOpts.departments.map((d) => ({ label: d, value: d })),
+  ];
+  const empPositionOptions = empFilterOpts.positions.map((p) => ({ label: p, value: p }));
+  const monthEntitasOptions = monthFilterOpts.entitas.map((e) => ({ label: e.name, value: e.id }));
+  const monthDeptOptions = [
+    { label: 'Semua Departemen', value: 'all' },
+    ...monthFilterOpts.departments.map((d) => ({ label: d, value: d })),
+  ];
 
   // ===================== FETCH ATTENDANCE DATA =====================
   const fetchAttendance = async (page = 1, pageSize = 20) => {
@@ -655,7 +738,7 @@ export default function TarikAbsenPage() {
                     placeholder="Semua Entitas"
                     value={attEntitasIds}
                     onChange={setAttEntitasIds}
-                    options={entitasOptions}
+                    options={attEntitasOptions}
                     style={{ width: '100%' }}
                   />
                 </Col>
@@ -668,7 +751,7 @@ export default function TarikAbsenPage() {
                     optionFilterProp="label"
                     value={attDept}
                     onChange={setAttDept}
-                    options={departmentOptions}
+                    options={attDeptOptions}
                     style={{ width: '100%' }}
                   />
                 </Col>
@@ -862,7 +945,7 @@ export default function TarikAbsenPage() {
                     placeholder="Semua Entitas"
                     value={empEntitasIds}
                     onChange={setEmpEntitasIds}
-                    options={entitasOptions}
+                    options={empEntitasOptions}
                     style={{ width: '100%' }}
                   />
                 </Col>
@@ -875,7 +958,7 @@ export default function TarikAbsenPage() {
                     optionFilterProp="label"
                     value={empDept}
                     onChange={setEmpDept}
-                    options={departmentOptions}
+                    options={empDeptOptions}
                     style={{ width: '100%' }}
                   />
                 </Col>
@@ -890,7 +973,7 @@ export default function TarikAbsenPage() {
                     placeholder="Semua Posisi"
                     value={empPosition}
                     onChange={setEmpPosition}
-                    options={positionOptions}
+                    options={empPositionOptions}
                     style={{ width: '100%' }}
                   />
                 </Col>
@@ -1034,7 +1117,7 @@ export default function TarikAbsenPage() {
                     placeholder="Semua Entitas"
                     value={monthEntitasIds}
                     onChange={setMonthEntitasIds}
-                    options={entitasOptions}
+                    options={monthEntitasOptions}
                     style={{ width: '100%' }}
                   />
                 </div>
@@ -1047,7 +1130,7 @@ export default function TarikAbsenPage() {
                     optionFilterProp="label"
                     value={monthDept}
                     onChange={setMonthDept}
-                    options={departmentOptions}
+                    options={monthDeptOptions}
                     style={{ width: '100%' }}
                   />
                 </div>

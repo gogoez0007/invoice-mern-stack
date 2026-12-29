@@ -116,18 +116,29 @@ export default function EmployeeOffCalendar() {
         let mounted = true;
         (async () => {
             try {
-                const res = await leaveApprovalService.getFilterOptions();
+                const params = {};
+                if (workUnitIds.length) params.work_unit_ids = workUnitIds.join(",");
+                if (entitasIds.length) params.entitas_ids = entitasIds.join(",");
+                const res = await leaveApprovalService.getFilterOptions(params);
                 if (mounted && res?.success && res.result) {
+                    const r = res.result;
                     setFilterOpts({
-                        work_units: res.result.work_units || [],
-                        entitas: res.result.entitas || [],
-                        departments: res.result.departments || [],
+                        work_units: r.work_units || [],
+                        entitas: r.entitas || [],
+                        departments: r.departments || [],
                     });
+                    const validEnt = new Set((r.entitas || []).map((e) => Number(e.id)));
+                    setEntitasIds((prev) => {
+                        const next = prev.filter((id) => validEnt.has(Number(id)));
+                        return next.length === prev.length ? prev : next;
+                    });
+                    const validDept = new Set(r.departments || []);
+                    setDeptFilter((prev) => (prev && !validDept.has(prev) ? undefined : prev));
                 }
             } catch (_) {}
         })();
         return () => { mounted = false; };
-    }, []);
+    }, [workUnitIds, entitasIds]);
     const [editingEmployee, setEditingEmployee] = useState(null);
     const [previewDates, setPreviewDates] = useState([]);
     const [selectedDates, setSelectedDates] = useState([]);

@@ -1219,20 +1219,40 @@ export default function LeaveApprovalLinesPage() {
   }, [allEmployees]);
 
   const uniqueEntitasList = useMemo(() => {
+    const scoped = filterWorkUnit === 'all'
+      ? allEmployees
+      : allEmployees.filter((e) => (e.work_unit_name || 'Other') === filterWorkUnit);
     const set = new Set();
-    allEmployees.forEach((e) => {
+    scoped.forEach((e) => {
       set.add(e.entitas_name || 'General');
     });
     return Array.from(set).sort();
-  }, [allEmployees]);
+  }, [allEmployees, filterWorkUnit]);
 
   const uniqueDeptList = useMemo(() => {
+    const scoped = allEmployees.filter((e) => {
+      if (filterWorkUnit !== 'all' && (e.work_unit_name || 'Other') !== filterWorkUnit) return false;
+      if (filterEntitas !== 'all' && (e.entitas_name || 'General') !== filterEntitas) return false;
+      return true;
+    });
     const set = new Set();
-    allEmployees.forEach((e) => {
+    scoped.forEach((e) => {
       if (e.department) set.add(e.department);
     });
     return Array.from(set).sort();
-  }, [allEmployees]);
+  }, [allEmployees, filterWorkUnit, filterEntitas]);
+
+  useEffect(() => {
+    if (filterEntitas !== 'all' && !uniqueEntitasList.includes(filterEntitas)) {
+      setFilterEntitas('all');
+    }
+  }, [uniqueEntitasList, filterEntitas]);
+
+  useEffect(() => {
+    if (filterDept !== 'all' && !uniqueDeptList.includes(filterDept)) {
+      setFilterDept('all');
+    }
+  }, [uniqueDeptList, filterDept]);
 
   // Export Tab 3 to CSV
   const handleExportCSV = () => {
@@ -1297,20 +1317,42 @@ export default function LeaveApprovalLinesPage() {
   }, [fallbackData.employees]);
 
   const uniqueFallbackEntitas = useMemo(() => {
+    const list = fallbackData.employees || [];
+    const scoped = fallbackFilterWorkUnit === 'all'
+      ? list
+      : list.filter((e) => (e.work_unit_name || 'Other') === fallbackFilterWorkUnit);
     const set = new Set();
-    (fallbackData.employees || []).forEach((e) => {
+    scoped.forEach((e) => {
       set.add(e.entitas_name || 'General');
     });
     return Array.from(set).sort();
-  }, [fallbackData.employees]);
+  }, [fallbackData.employees, fallbackFilterWorkUnit]);
 
   const uniqueFallbackDepts = useMemo(() => {
+    const list = fallbackData.employees || [];
+    const scoped = list.filter((e) => {
+      if (fallbackFilterWorkUnit !== 'all' && (e.work_unit_name || 'Other') !== fallbackFilterWorkUnit) return false;
+      if (fallbackFilterEntitas !== 'all' && (e.entitas_name || 'General') !== fallbackFilterEntitas) return false;
+      return true;
+    });
     const set = new Set();
-    (fallbackData.employees || []).forEach((e) => {
+    scoped.forEach((e) => {
       if (e.department) set.add(e.department);
     });
     return Array.from(set).sort();
-  }, [fallbackData.employees]);
+  }, [fallbackData.employees, fallbackFilterWorkUnit, fallbackFilterEntitas]);
+
+  useEffect(() => {
+    if (fallbackFilterEntitas !== 'all' && !uniqueFallbackEntitas.includes(fallbackFilterEntitas)) {
+      setFallbackFilterEntitas('all');
+    }
+  }, [uniqueFallbackEntitas, fallbackFilterEntitas]);
+
+  useEffect(() => {
+    if (fallbackFilterDept !== 'all' && !uniqueFallbackDepts.includes(fallbackFilterDept)) {
+      setFallbackFilterDept('all');
+    }
+  }, [uniqueFallbackDepts, fallbackFilterDept]);
 
   // Export Fallback employees to CSV
   const handleExportFallbackCSV = () => {

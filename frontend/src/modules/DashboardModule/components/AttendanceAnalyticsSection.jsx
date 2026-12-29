@@ -287,36 +287,54 @@ export default function AttendanceAnalyticsSection({ onWorkUnitChange }) {
   const [modalFilterStatus, setModalFilterStatus] = useState("SEMUA");
   const [modalSearch, setModalSearch] = useState("");
 
-  // Fetch Master Work Unit, Entitas, Departemen, Lokasi, Posisi (RBAC-scoped)
+  // Fetch Master Work Unit, Entitas, Departemen, Lokasi, Posisi (RBAC-scoped & cascading)
   useEffect(() => {
     let isMounted = true;
     (async () => {
       try {
-        const res = await leaveApprovalService.getFilterOptions();
+        const params = {};
+        if (selectedWorkUnitIds.length) params.work_unit_ids = selectedWorkUnitIds.join(",");
+        if (selectedEntitasIds.length) params.entitas_ids = selectedEntitasIds.join(",");
+        if (selectedDept) params.department = selectedDept;
+        const res = await leaveApprovalService.getFilterOptions(params);
         if (isMounted && res?.success && res.result) {
-          setWorkUnitList(res.result.work_units || []);
-          setEntitasList(res.result.entitas || []);
-          setDeptList(res.result.departments || []);
-          setLocationList(res.result.locations || []);
-          setPositionList(res.result.positions || []);
+          const r = res.result;
+          setWorkUnitList(r.work_units || []);
+          setEntitasList(r.entitas || []);
+          setDeptList(r.departments || []);
+          setLocationList(r.locations || []);
+          setPositionList(r.positions || []);
+          const validEnt = new Set((r.entitas || []).map((e) => Number(e.id)));
+          setSelectedEntitasIds((prev) => {
+            const next = prev.filter((id) => validEnt.has(Number(id)));
+            return next.length === prev.length ? prev : next;
+          });
+          const validDept = new Set(r.departments || []);
+          setSelectedDept((prev) => (prev && !validDept.has(prev) ? undefined : prev));
+          const validLoc = new Set((r.locations || []).map((l) => Number(l.id)));
+          setSelectedLocationId((prev) => (prev && !validLoc.has(Number(prev)) ? undefined : prev));
+          const validPos = new Set(r.positions || []);
+          setSelectedPosition((prev) => (prev && !validPos.has(prev) ? undefined : prev));
           return;
         }
       } catch (err) {
         console.warn("Fallback get_work_units:", err);
       }
-      try {
-        const res = await request.get_work_units();
-        if (isMounted && Array.isArray(res)) {
-          setWorkUnitList(res);
+      if (!selectedWorkUnitIds.length) {
+        try {
+          const res = await request.get_work_units();
+          if (isMounted && Array.isArray(res)) {
+            setWorkUnitList(res);
+          }
+        } catch (err) {
+          console.warn("Gagal mengambil daftar work unit:", err);
         }
-      } catch (err) {
-        console.warn("Gagal mengambil daftar work unit:", err);
       }
     })();
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [selectedWorkUnitIds, selectedEntitasIds, selectedDept]);
 
   const buildFilterQueryParams = (wuIds = selectedWorkUnitIds, entIds = selectedEntitasIds, dept = selectedDept, locId = selectedLocationId, pos = selectedPosition, q = searchKeyword) => {
     const options = {};

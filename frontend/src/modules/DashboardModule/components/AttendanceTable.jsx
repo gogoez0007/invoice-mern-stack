@@ -628,25 +628,56 @@ export default function AttendanceTable() {
     return Array.from(set).sort().map((v) => ({ label: v, value: v }));
   }, [rawData]);
 
+  const rowsByWorkUnit = useMemo(() => {
+    if (!workUnitFilter?.length) return rawData;
+    return rawData.filter((d) => workUnitFilter.includes(d.work_unit));
+  }, [rawData, workUnitFilter]);
+
   const entitasOptions = useMemo(() => {
-    const set = new Set(rawData.map((d) => d.entitas).filter((v) => v && v !== "-"));
+    const set = new Set(rowsByWorkUnit.map((d) => d.entitas).filter((v) => v && v !== "-"));
     return Array.from(set).sort().map((v) => ({ label: v, value: v }));
-  }, [rawData]);
+  }, [rowsByWorkUnit]);
+
+  const rowsByWuEnt = useMemo(() => {
+    if (!entitasFilter?.length) return rowsByWorkUnit;
+    return rowsByWorkUnit.filter((d) => entitasFilter.includes(d.entitas));
+  }, [rowsByWorkUnit, entitasFilter]);
 
   const departmentOptions = useMemo(() => {
-    const set = new Set(rawData.map((d) => d.department).filter((v) => v && v !== "-"));
+    const set = new Set(rowsByWuEnt.map((d) => d.department).filter((v) => v && v !== "-"));
     return Array.from(set).sort().map((v) => ({ label: v, value: v }));
-  }, [rawData]);
+  }, [rowsByWuEnt]);
 
   const locationOptions = useMemo(() => {
-    const set = new Set(rawData.map((d) => d.lokasi).filter((v) => v && v !== "-"));
+    const set = new Set(rowsByWuEnt.map((d) => d.lokasi).filter((v) => v && v !== "-"));
     return Array.from(set).sort().map((v) => ({ label: v, value: v }));
-  }, [rawData]);
+  }, [rowsByWuEnt]);
 
   const positionOptions = useMemo(() => {
-    const set = new Set(rawData.map((d) => d.position).filter(Boolean));
+    const base = departmentFilter ? rowsByWuEnt.filter((d) => d.department === departmentFilter) : rowsByWuEnt;
+    const set = new Set(base.map((d) => d.position).filter(Boolean));
     return Array.from(set).sort().map((v) => ({ label: v, value: v }));
-  }, [rawData]);
+  }, [rowsByWuEnt, departmentFilter]);
+
+  useEffect(() => {
+    const validEnt = new Set(entitasOptions.map((o) => o.value));
+    setEntitasFilter((prev) => {
+      const next = prev.filter((v) => validEnt.has(v));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [entitasOptions]);
+
+  useEffect(() => {
+    const validDept = new Set(departmentOptions.map((o) => o.value));
+    setDepartmentFilter((prev) => (prev && !validDept.has(prev) ? undefined : prev));
+    const validLoc = new Set(locationOptions.map((o) => o.value));
+    setLocationFilter((prev) => (prev && !validLoc.has(prev) ? undefined : prev));
+  }, [departmentOptions, locationOptions]);
+
+  useEffect(() => {
+    const validPos = new Set(positionOptions.map((o) => o.value));
+    setPositionFilter((prev) => (prev && !validPos.has(prev) ? undefined : prev));
+  }, [positionOptions]);
 
   const matchCommonFilters = (row) => {
     const byName = !nameFilter || (row.name || "").toString().toLowerCase().includes(nameFilter.toLowerCase());
